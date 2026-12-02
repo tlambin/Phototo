@@ -1240,7 +1240,7 @@ async function renameCustomGroupInline(scope, groupId, newName) {
     });
     if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        alert(err.detail || 'Impossible de renommer ce groupe.');
+        showAppToast(err.detail || 'Impossible de renommer ce groupe.', 'error');
         renderCustomGroupsManageList();
         return;
     }

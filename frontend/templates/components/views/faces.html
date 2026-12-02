@@ -1,0 +1,278 @@
+    <div id="tab-faces" class="hidden pr-3.5">
+        <div id="persons-overview-panel" class="space-y-6">
+            <div id="faces-sticky-header" class="sticky-view-header sticky-options-header space-y-3">
+              <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
+                <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
+                    <h1 class="text-4xl font-extrabold tracking-tight leading-none">Personnes</h1>
+                    <span id="faces-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85"></span>
+                    <button id="faces-suggestions-btn" type="button" onclick="toggleSuggestionsPanel()" title="Suggestions et fusion de personnes"
+                            class="ui-card hover:bg-[var(--bg-hover)] w-10 h-10 rounded-full flex items-center justify-center opacity-85 hover:opacity-100 transition cursor-pointer shadow-sm">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 3l1.9 4.5L18.5 9l-4.6 1.5L12 15l-1.9-4.5L5.5 9l4.6-1.5L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+                    </button>
+                    <span id="faces-active-filter-badge" class="hidden ui-card px-3.5 py-1.5 rounded-full text-xs font-extrabold leading-none translate-y-[1px] items-center gap-2 pointer-events-auto">
+                        <span id="faces-active-filter-text"></span>
+                        <button type="button" onclick="resetAllFacesFilters()" class="hover:text-rose-500 font-bold cursor-pointer">✕</button>
+                    </span>
+                </div>
+                <div class="sticky-header-actions ml-auto flex items-center gap-2.5">
+                    <button id="btn-merge-selected" type="button" onclick="mergeSelectedPersons()" class="hidden ui-card hover:bg-[var(--bg-hover)] px-4 py-2 rounded-full text-xs font-extrabold shadow-sm transition cursor-pointer">Fusionner la sélection</button>
+                    <button id="faces-analyze-btn" type="button" onclick="runTask('FACES')" class="sticky-hide-on-stuck plum-btn px-6 py-2.5 rounded-full text-xs font-extrabold shadow-md flex items-center gap-2 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <span>Analyser</span>
+                    </button>
+                    <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                        <button id="faces-sort-filter-btn" type="button" onclick="togglePageSortFilterBar('faces')" title="Trier, grouper et filtrer"
+                                class="page-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                            <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                                <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                            </svg>
+                            <span id="faces-filter-count" class="hidden absolute -top-0.5 -right-0.5 plum-btn px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
+                        </button>
+                        <button id="faces-options-btn" type="button" onclick="toggleFacesOptionsBar()" title="Options d'affichage"
+                                class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                            <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                                <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                                <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+              </div>
+
+              <!-- MENU 1 PERSONNES : TRI, GROUPEMENT & FILTRES -->
+              <div id="faces-sort-filter-drawer" class="hidden sticky-options-drawer page-sf-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3 text-xs pointer-events-auto">
+                  <div class="space-y-2">
+                      <input type="hidden" id="faces-group-by" value="NONE"/>
+                      <div id="faces-group-by-pills" class="ui-pill rounded-2xl p-1 grid grid-cols-3 gap-1 w-full">
+                          <button type="button" data-group-val="LETTER" onclick="setSegmentedGroupBy('faces-group-by','LETTER',onFacesControlsChanged)"
+                                  class="rounded-full px-2 py-1 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Initiale</button>
+                          <button type="button" data-group-val="DAY" onclick="setSegmentedGroupBy('faces-group-by','DAY',onFacesControlsChanged)"
+                                  class="rounded-full px-2 py-1 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Jour</button>
+                          <button type="button" data-group-val="WEEK" onclick="setSegmentedGroupBy('faces-group-by','WEEK',onFacesControlsChanged)"
+                                  class="rounded-full px-2 py-1 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Semaine</button>
+                          <button type="button" data-group-val="MONTH" onclick="setSegmentedGroupBy('faces-group-by','MONTH',onFacesControlsChanged)"
+                                  class="rounded-full px-2 py-1 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Mois</button>
+                          <button type="button" data-group-val="YEAR" onclick="setSegmentedGroupBy('faces-group-by','YEAR',onFacesControlsChanged)"
+                                  class="rounded-full px-2 py-1 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Année</button>
+                          <button type="button" data-group-val="NONE" onclick="setSegmentedGroupBy('faces-group-by','NONE',onFacesControlsChanged)"
+                                  class="nav-item-active rounded-full px-2 py-1 text-[10px] font-bold text-center transition cursor-pointer whitespace-nowrap">Aucun</button>
+                      </div>
+                      <div class="ui-pill rounded-full p-0.5 flex items-center gap-1 w-full">
+                          <span class="text-[10px] font-bold opacity-55 pl-3 shrink-0">Trier</span>
+                          <div class="relative flex-1 min-w-0">
+                              <select id="faces-sort-by" onchange="onFacesControlsChanged()"
+                                      style="-webkit-appearance:none;appearance:none;"
+                                      class="w-full h-7 rounded-full pl-2 pr-7 bg-transparent text-xs font-bold outline-none cursor-pointer">
+                                  <option value="content">Plus de contenu</option>
+                                  <option value="recent">Récent</option>
+                                  <option value="added">Date d'ajout</option>
+                                  <option value="name">Nom</option>
+                              </select>
+                              <svg class="w-3.5 h-3.5 opacity-60 pointer-events-none" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                          </div>
+                          <input type="hidden" id="faces-sort-order" value="desc"/>
+                          <button type="button" id="faces-sort-dir-btn" onclick="toggleFacesSortOrder()"
+                                  title="Ordre décroissant (cliquer pour inverser)"
+                                  class="w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0">
+                              <svg id="faces-sort-arrow" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                  <line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>
+                              </svg>
+                          </button>
+                      </div>
+                  </div>
+                  <div class="pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
+                      <div class="flex items-center justify-between px-1">
+                          <span class="text-[11px] font-bold opacity-60">Filtrer par</span>
+                          <button type="button" onclick="resetAllFacesFilters()" class="text-[11px] font-extrabold opacity-75 hover:opacity-100 hover:text-rose-500 transition cursor-pointer">
+                              tout retirer
+                          </button>
+                      </div>
+                      <div id="faces-active-filter-chips" class="hidden flex flex-wrap gap-1.5"></div>
+                      <div class="grid grid-cols-2 gap-2">
+                          <select id="faces-year" onchange="toggleFacesMultiFilterValue('year', this)"
+                                  class="ui-pill rounded-full px-3 py-1.5 text-xs font-bold outline-none cursor-pointer w-full">
+                              <option value="">Années</option>
+                          </select>
+                          <select id="faces-month" onchange="toggleFacesMultiFilterValue('month', this)"
+                                  class="ui-pill rounded-full px-3 py-1.5 text-xs font-bold outline-none cursor-pointer w-full">
+                              <option value="">Mois</option>
+                              <option value="01">Janvier</option><option value="02">Février</option>
+                              <option value="03">Mars</option><option value="04">Avril</option>
+                              <option value="05">Mai</option><option value="06">Juin</option>
+                              <option value="07">Juillet</option><option value="08">Août</option>
+                              <option value="09">Septembre</option><option value="10">Octobre</option>
+                              <option value="11">Novembre</option><option value="12">Décembre</option>
+                          </select>
+                          <select id="faces-content-filter" onchange="toggleFacesMultiFilterValue('content', this)"
+                                  class="ui-pill rounded-full px-3 py-1.5 text-xs font-bold outline-none cursor-pointer col-span-2 w-full">
+                              <option value="">Toutes les personnes</option>
+                              <option value="IDENTIFIED">Identifiées uniquement</option>
+                              <option value="UNKNOWN">Non identifiées uniquement</option>
+                              <option value="MULTI_MEDIA">Plusieurs médias (2+)</option>
+                              <option value="SINGLE_MEDIA">1 seul média</option>
+                          </select>
+                      </div>
+                      <div class="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                          <div class="flex items-center justify-between px-1">
+                              <span class="text-[11px] font-bold opacity-60">Périodes</span>
+                              <button type="button" onclick="addFacesPeriodFromInputs()" title="Ajouter cette période pour en saisir une autre"
+                                      class="ui-pill hover:bg-[var(--bg-hover)] w-6 h-6 rounded-full flex items-center justify-center transition cursor-pointer">
+                                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                              </button>
+                          </div>
+                          <div class="grid grid-cols-2 gap-2">
+                              <label class="flex flex-col gap-0.5">
+                                  <span class="text-[10px] font-bold opacity-60 px-1">Du</span>
+                                  <input id="faces-date-from" type="date" onchange="onFacesControlsChanged()"
+                                         class="ui-pill rounded-full px-2.5 py-1 text-[11px] font-bold outline-none cursor-pointer w-full"/>
+                              </label>
+                              <label class="flex flex-col gap-0.5">
+                                  <span class="text-[10px] font-bold opacity-60 px-1">Au</span>
+                                  <input id="faces-date-to" type="date" onchange="onFacesControlsChanged()"
+                                         class="ui-pill rounded-full px-2.5 py-1 text-[11px] font-bold outline-none cursor-pointer w-full"/>
+                              </label>
+                          </div>
+                      </div>
+                  </div>
+              </div>
+
+              <!-- MENU 2 PERSONNES : OPTIONS D'AFFICHAGE -->
+              <div id="faces-options-drawer" class="hidden sticky-options-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3.5 text-xs pointer-events-auto">
+                  <div class="space-y-2.5">
+                      <div class="text-[11px] font-bold opacity-60 px-1">Disposition</div>
+                      <div class="flex items-center gap-1.5">
+                          <button id="faces-layout-btn-GRID" type="button" onclick="setFacesLayout('GRID')"
+                                  class="flex-1 min-w-0 rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer nav-item-active">
+                              <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+                              <span>Grille</span>
+                          </button>
+                          <button id="faces-layout-btn-LIST" type="button" onclick="setFacesLayout('LIST')"
+                                  class="flex-1 min-w-0 rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer ui-pill">
+                              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg>
+                              <span>Liste</span>
+                          </button>
+                      </div>
+                      <div id="faces-list-cols-wrap" class="hidden items-center justify-between gap-2 pt-0.5">
+                          <span class="text-[11px] font-bold opacity-60 px-1 shrink-0">Colonnes</span>
+                          <div class="ui-pill rounded-full p-0.5 flex items-center gap-0.5">
+                              <button type="button" data-list-col="1" onclick="setPageListCols('faces', 1)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">1</button>
+                              <button type="button" data-list-col="2" onclick="setPageListCols('faces', 2)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">2</button>
+                              <button type="button" data-list-col="3" onclick="setPageListCols('faces', 3)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">3</button>
+                              <button type="button" data-list-col="4" onclick="setPageListCols('faces', 4)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">4</button>
+                          </div>
+                      </div>
+                      <div class="flex items-center gap-2 px-0.5 pt-0.5">
+                          <span class="text-[10px] font-bold opacity-65 shrink-0">Compact</span>
+                          <input id="faces-density-slider" type="range" min="1" max="3" step="1" value="2"
+                                 oninput="setPageDensity('faces', this.value)" aria-label="Densité d'espacement"
+                                 class="phototo-size-slider gal-density-slider-sync w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                          <span class="text-[10px] font-bold opacity-65 shrink-0">Spacieux</span>
+                      </div>
+                  </div>
+                  <div class="space-y-1.5">
+                      <div class="text-[11px] font-bold opacity-60 px-1">Zoom</div>
+                      <div class="flex items-center gap-2 w-full">
+                          <button type="button" onclick="stepPageSlider('faces-size-slider', -1, setFacesSize)" title="Réduire la taille"
+                                  class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">−</button>
+                          <input id="faces-size-slider" type="range" min="1" max="5" step="1" value="3"
+                                 oninput="setFacesSize(this.value)" aria-label="Taille des personnes"
+                                 class="phototo-size-slider w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                          <button type="button" onclick="stepPageSlider('faces-size-slider', 1, setFacesSize)" title="Agrandir la taille"
+                                  class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">+</button>
+                      </div>
+                  </div>
+                  <div class="pt-2 border-t border-[var(--border-subtle)] grid grid-cols-2 gap-1.5">
+                      <button id="faces-create-group-btn" type="button" onclick="openCustomGroupModal('persons')"
+                              title="Créer un groupe de personnes"
+                              class="ui-pill rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold hover:bg-[var(--bg-hover)] transition cursor-pointer">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                          <span>Créer groupe</span>
+                      </button>
+                      <button id="faces-page-settings-btn" type="button" onclick="openPageSettingsModal('persons')"
+                              title="Réglages des personnes"
+                              class="ui-pill rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold hover:bg-[var(--bg-hover)] transition cursor-pointer">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                          <span>Réglages</span>
+                      </button>
+                  </div>
+              </div>
+            </div>
+
+            <div id="faces-groups-bar" class="flex flex-wrap items-center gap-2"></div>
+
+            <div id="suggestions-panel" class="hidden ui-card rounded-[28px] p-5 space-y-3 shadow-sm">
+                <div class="flex flex-wrap justify-between items-center gap-2">
+                    <span class="text-xs font-extrabold">Suggestions de visages similaires</span>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="syncExifNow()" class="plum-btn px-4 py-1.5 rounded-full text-xs font-extrabold cursor-pointer">Inscrire les noms dans l'EXIF</button>
+                        <button type="button" onclick="toggleSuggestionsPanel()" title="Fermer" class="w-7 h-7 rounded-full ui-pill hover:bg-[var(--bg-hover)] flex items-center justify-center text-xs font-bold cursor-pointer">✕</button>
+                    </div>
+                </div>
+                <div id="suggestions-grid" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+            </div>
+
+            <div id="persons-identified-grid" class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 xl:grid-cols-11 gap-3.5"></div>
+
+            <div id="persons-unknown-section" class="space-y-4 pt-2">
+                <div class="flex items-center gap-2.5">
+                    <h2 class="text-2xl font-extrabold tracking-tight">Non Identifié</h2>
+                    <span id="faces-unknown-count" class="count-pill ui-card px-3 py-1 rounded-full text-[11px] font-extrabold opacity-80"></span>
+                </div>
+                <div id="persons-unknown-grid" class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 xl:grid-cols-11 gap-3.5 pb-10"></div>
+            </div>
+        </div>
+
+        <div id="person-timeline-modal" class="hidden space-y-5 pb-10">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <button type="button" onclick="closeTimeline()" class="ui-card hover:bg-[var(--bg-hover)] px-4 py-2 rounded-full text-xs font-extrabold shadow-sm flex items-center gap-1.5 transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                    <span>Retour aux personnes</span>
+                </button>
+                <button id="btn-toggle-person-face-edit" type="button" onclick="togglePersonFaceEditMode()"
+                        class="ui-card hover:bg-[var(--bg-hover)] px-4 py-2 rounded-full text-xs font-bold shadow-sm flex items-center gap-1.5 transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                    <span>Corriger les visages</span>
+                </button>
+            </div>
+            <div id="person-single-sticky-header" class="sticky-view-header sticky-detail-header flex items-center justify-between gap-3">
+                <div class="sticky-detail-bar flex items-center gap-3 min-w-0">
+                    <button type="button" onclick="closeTimeline()" title="Retour aux personnes" aria-label="Retour aux personnes"
+                            class="sticky-detail-back ui-pill hover:bg-[var(--bg-hover)] w-8 h-8 rounded-full items-center justify-center shrink-0 transition cursor-pointer">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                    </button>
+                    <div class="sticky-detail-heading flex flex-wrap items-center gap-3 min-w-0">
+                        <h1 id="tl-person-name" class="text-4xl font-extrabold tracking-tight leading-none"></h1>
+                        <span id="tl-person-count" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85"></span>
+                    </div>
+                </div>
+                <div class="sticky-options-toggle ml-auto ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                    <button id="person-single-sort-filter-btn" type="button" onclick="toggleSortFilterBar()" title="Trier, grouper et filtrer"
+                            class="gal-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                        </svg>
+                        <span class="gal-sf-count-badge hidden absolute -top-0.5 -right-0.5 plum-btn px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
+                    </button>
+                    <button id="person-single-options-btn" type="button" onclick="toggleFilterBar()" title="Options d'affichage"
+                            class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                            <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            <div id="tl-face-edit-bar" class="hidden ui-card rounded-full px-4 py-2 flex flex-wrap justify-between items-center gap-3 shadow-sm">
+                <span id="tl-sel-count" class="text-xs font-extrabold px-1">0 sélectionné(s)</span>
+                <div class="flex flex-wrap items-center gap-2">
+                    <select id="tl-target-person-select" class="ui-pill rounded-full px-3.5 py-1.5 text-xs font-bold outline-none cursor-pointer"></select>
+                    <button type="button" onclick="reassignSelectedFaces('EXISTING_PERSON')" class="plum-btn text-xs font-bold px-4 py-1.5 rounded-full cursor-pointer">Réassigner</button>
+                    <button type="button" onclick="reassignSelectedFaces('NEW_GROUP')" class="ui-pill hover:bg-[var(--bg-hover)] text-xs font-bold px-4 py-1.5 rounded-full transition cursor-pointer">Nouveau groupe</button>
+                    <button type="button" onclick="reassignSelectedFaces('IGNORE')" class="ui-pill hover:bg-rose-500/20 hover:text-rose-400 text-xs font-bold px-4 py-1.5 rounded-full transition cursor-pointer">Ignorer</button>
+                </div>
+            </div>
+            <div id="tl-faces-grid" class="space-y-6"></div>
+        </div>
+    </div>
+
+    <!-- ==================== VUE 4 : LIEUX ==================== -->

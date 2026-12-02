@@ -85,7 +85,10 @@ def build_tailwind_css() -> Path:
 </html>"""
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="msedge", headless=True)
+        try:
+            browser = pw.chromium.launch(channel="msedge", headless=True)
+        except Exception:
+            browser = pw.chromium.launch(headless=True)
         try:
             page = browser.new_page()
             page.set_content(build_html, wait_until="load")

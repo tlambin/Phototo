@@ -1,0 +1,557 @@
+    <div id="tab-search" class="hidden space-y-5 pr-3.5">
+        <div class="sticky-view-header flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+                <h1 class="text-4xl font-extrabold tracking-tight leading-none">Recherche</h1>
+                <span id="search-query-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none"></span>
+                <span id="search-results-count" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85"></span>
+            </div>
+            <button type="button" onclick="switchTab('gallery')" class="ui-card px-4 py-2 rounded-full text-xs font-bold shadow-sm hover:opacity-85 transition">
+                ← Retour à la galerie
+            </button>
+        </div>
+
+        <div id="global-search-results-panel" class="space-y-3">
+            <div id="semantic-results-grid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4"></div>
+        </div>
+    </div>
+
+    <!-- ==================== VUE 7 : DOUBLONS ==================== -->
+    <div id="tab-dups" class="hidden space-y-5 pr-3.5">
+        <div id="dups-sticky-header" class="sticky-view-header sticky-options-header space-y-3">
+          <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
+            <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
+                <h1 class="text-4xl font-extrabold tracking-tight leading-none">Doublons</h1>
+                <span id="dups-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 groupe</span>
+            </div>
+            <div class="sticky-header-actions ml-auto flex flex-wrap items-center gap-2.5">
+                <button id="btn-delete-checked-dups" type="button" onclick="deleteCheckedDuplicates()" class="hidden sticky-hide-on-stuck bg-rose-600 hover:bg-rose-500 text-white px-5 py-2.5 rounded-full text-xs font-extrabold shadow-md transition cursor-pointer">Supprimer la sélection</button>
+                <button id="dups-analyze-btn" type="button" onclick="runTask('DEDUP')" class="sticky-hide-on-stuck plum-btn px-6 py-2.5 rounded-full text-xs font-extrabold shadow-md flex items-center gap-2 cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <span>Analyser</span>
+                </button>
+                <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                    <button id="dups-sort-filter-btn" type="button" onclick="togglePageSortFilterBar('dups')" title="Trier et filtrer"
+                            class="page-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                        </svg>
+                    </button>
+                    <button id="dups-options-btn" type="button" onclick="toggleDupsOptionsBar()" title="Options d'affichage"
+                            class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                            <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+          </div>
+
+          <!-- MENU 1 DOUBLONS : TRI & FILTRES -->
+          <div id="dups-sort-filter-drawer" class="hidden sticky-options-drawer page-sf-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3 text-xs pointer-events-auto">
+              <div class="flex items-center justify-between gap-2.5">
+                  <span class="text-[11px] font-bold opacity-65 px-1 shrink-0">Trier par</span>
+                  <div class="flex items-center gap-1.5 w-44">
+                      <select id="dups-sort-by" onchange="onComparisonControlsChanged('dups')"
+                              class="ui-pill flex-1 min-w-0 rounded-full px-3 py-1.5 text-xs font-bold outline-none cursor-pointer">
+                          <option value="date">Date</option>
+                          <option value="size">Taille récupérable</option>
+                          <option value="count">Nombre de fichiers</option>
+                          <option value="name">Nom</option>
+                      </select>
+                      <input type="hidden" id="dups-sort-order" value="desc"/>
+                      <button type="button" id="dups-sort-dir-btn" onclick="toggleComparisonSortOrder('dups')"
+                              title="Ordre décroissant (cliquer pour inverser)"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center hover:opacity-85 transition cursor-pointer shrink-0">
+                          <svg id="dups-sort-arrow" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                              <line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>
+                          </svg>
+                      </button>
+                  </div>
+              </div>
+              <div class="flex items-center justify-between gap-2.5">
+                  <span class="text-[11px] font-bold opacity-65 px-1 shrink-0">Filtrer par</span>
+                  <select id="dups-filter-by" onchange="onComparisonControlsChanged('dups')"
+                          class="ui-pill w-44 rounded-full px-3.5 py-1.5 text-xs font-bold outline-none cursor-pointer">
+                      <option value="ALL">Tous</option>
+                      <option value="EXACT_ONLY">Doublons exacts</option>
+                      <option value="DIFF_QUALITY">Qualités différentes</option>
+                      <option value="PHOTOS">Photos uniquement</option>
+                      <option value="VIDEOS">Vidéos uniquement</option>
+                      <option value="MULTI">Plus de 2 fichiers</option>
+                      <option value="CHECKED">Avec sélection</option>
+                  </select>
+              </div>
+          </div>
+
+          <!-- MENU 2 DOUBLONS : OPTIONS D'AFFICHAGE -->
+          <div id="dups-options-drawer" class="hidden sticky-options-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3.5 text-xs pointer-events-auto">
+              <div class="space-y-2.5">
+                  <div class="text-[11px] font-bold opacity-60 px-1">Disposition</div>
+                  <div class="flex items-center gap-1.5">
+                      <button id="dups-layout-btn-GRID" type="button" onclick="setComparisonLayout('dups', 'GRID')"
+                              class="flex-1 min-w-0 rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer nav-item-active">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+                          <span>Grille</span>
+                      </button>
+                      <button id="dups-layout-btn-MASONRY" type="button" onclick="setComparisonLayout('dups', 'MASONRY')"
+                              class="flex-1 min-w-0 rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer ui-pill">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/></svg>
+                          <span>Mosaïque</span>
+                      </button>
+                  </div>
+                  <div class="flex items-center gap-2 px-0.5 pt-0.5">
+                      <span class="text-[10px] font-bold opacity-65 shrink-0">Compact</span>
+                      <input id="dups-density-slider" type="range" min="1" max="3" step="1" value="2"
+                             oninput="setPageDensity('dups', this.value)" aria-label="Densité d'espacement"
+                             class="phototo-size-slider gal-density-slider-sync w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                      <span class="text-[10px] font-bold opacity-65 shrink-0">Spacieux</span>
+                  </div>
+              </div>
+              <div class="space-y-1.5">
+                  <div class="text-[11px] font-bold opacity-60 px-1">Zoom</div>
+                  <div class="flex items-center gap-2 w-full">
+                      <button type="button" onclick="stepPageSlider('dups-size-slider', -1, v => setComparisonSize('dups', v))" title="Réduire la taille"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">−</button>
+                      <input id="dups-size-slider" type="range" min="1" max="5" step="1" value="3"
+                             oninput="setComparisonSize('dups', this.value)" aria-label="Taille des doublons"
+                             class="phototo-size-slider w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                      <button type="button" onclick="stepPageSlider('dups-size-slider', 1, v => setComparisonSize('dups', v))" title="Agrandir la taille"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">+</button>
+                  </div>
+              </div>
+              <div class="pt-2 border-t border-[var(--border-subtle)]">
+                  <button id="dups-page-settings-btn" type="button" onclick="openPageSettingsModal('dups')"
+                          title="Réglages des doublons"
+                          class="ui-pill rounded-full w-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold hover:bg-[var(--bg-hover)] transition cursor-pointer">
+                      <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                      <span>Réglages</span>
+                  </button>
+              </div>
+          </div>
+        </div>
+
+        <div id="dups-progress-card" class="hidden ui-card rounded-3xl p-4 space-y-3 shadow-sm">
+            <div id="dups-status-title" class="text-xs font-extrabold text-center">Prêt pour analyse</div>
+            <div class="w-full ui-pill rounded-full h-3.5 overflow-hidden relative">
+                <div id="cov-bar-dedup" class="h-full transition-all duration-300" style="width:0%; background-color: var(--accent-bar);"></div>
+                <span id="cov-pct-dedup" class="absolute inset-0 flex items-center justify-center text-[10px] font-extrabold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">0 %</span>
+            </div>
+            <div class="grid grid-cols-3 gap-3 max-w-2xl mx-auto text-center text-xs font-extrabold">
+                <div class="ui-pill rounded-2xl py-2 px-3" id="cov-label-dedup">0 / 0<br><span class="font-semibold opacity-75">fichiers analysés</span></div>
+                <div class="ui-pill rounded-2xl py-2 px-3">Temps restant estimé :<br><span id="dups-eta-label" class="font-semibold opacity-75">--</span></div>
+                <div class="ui-pill rounded-2xl py-2 px-3"><span id="dups-count-banner">0</span> doublons<br><span class="font-semibold opacity-75">0 échecs</span></div>
+            </div>
+        </div>
+
+        <div id="dups-summary-bar" class="hidden">
+            <button id="dups-auto-btn" type="button" onclick="togglePageAutoPanel('dups')" class="ui-pill px-3.5 py-2 rounded-full text-xs font-extrabold">Guide de sélection</button>
+        </div>
+
+        <!-- Panneau Guide de sélection (s'ouvre sous la barre de synthèse) -->
+        <div id="dups-auto-panel" class="hidden ui-card rounded-3xl p-5 shadow-sm space-y-4">
+            <div class="flex items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-extrabold leading-tight">Guide de sélection — Doublons</h2>
+                    <p class="text-[11px] opacity-60">Définissez vos critères de priorité pour sélectionner ou nettoyer automatiquement les copies en trop.</p>
+                </div>
+                <button type="button" onclick="togglePageAutoPanel('dups', false)" title="Fermer" class="w-7 h-7 rounded-full ui-pill hover:bg-[var(--bg-hover)] flex items-center justify-center text-xs font-bold cursor-pointer">✕</button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+                <div class="ui-pill rounded-2xl p-3.5 space-y-2 text-xs font-extrabold">
+                    <div class="text-[11px] opacity-65 uppercase tracking-wider">1 · Décision</div>
+                    <label class="flex items-center gap-2.5 cursor-pointer">
+                        <input type="radio" name="dups-auto-mode" value="KEEP_ONE" checked onchange="setPageAutoMode('dups', 'KEEP_ONE')" class="w-3.5 h-3.5"/>
+                        <span>Ne garder qu'un seul fichier</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 cursor-pointer">
+                        <input type="radio" name="dups-auto-mode" value="KEEP_BOTH" onchange="setPageAutoMode('dups', 'KEEP_BOTH')" class="w-3.5 h-3.5"/>
+                        <span>Garder tous les fichiers</span>
+                    </label>
+                </div>
+                <div id="dups-auto-priority-box" class="ui-pill rounded-2xl p-3.5 space-y-2 text-xs font-extrabold">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="text-[11px] opacity-65 uppercase tracking-wider">2 · Conserver en priorité</div>
+                        <button type="button" id="dups-add-priority-btn" onclick="addPageAutoPriority('dups')"
+                                class="text-[11px] font-extrabold text-[var(--accent)] hover:underline cursor-pointer">+ Ajouter une priorité</button>
+                    </div>
+                    <select id="dups-auto-priority" onchange="onComparisonControlsChanged('dups')"
+                            class="ui-card w-full rounded-full px-3.5 py-1.5 text-xs font-bold outline-none cursor-pointer">
+                        <option value="BEST_QUALITY">La meilleure qualité</option>
+                        <option value="NEWEST">Le plus récent</option>
+                        <option value="OLDEST">Le plus ancien</option>
+                        <option value="LARGEST">Le plus gros</option>
+                    </select>
+                    <div id="dups-extra-priorities" class="space-y-1.5"></div>
+                </div>
+                <div id="dups-auto-checks-box" class="ui-pill rounded-2xl p-3.5 space-y-2 text-xs font-bold">
+                    <div class="text-[11px] opacity-65 uppercase tracking-wider font-extrabold">3 · Règles & actions</div>
+                    <label class="flex items-start gap-2 cursor-pointer">
+                        <input id="dups-auto-chk-exact-only" type="checkbox" onchange="onComparisonControlsChanged('dups')" class="w-3.5 h-3.5 rounded mt-0.5 shrink-0"/>
+                        <span class="leading-snug">Uniquement les doublons exacts <span class="opacity-65 font-semibold">(même date, même qualité, même taille)</span></span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input id="dups-auto-chk-albums" type="checkbox" checked class="w-3.5 h-3.5 rounded"/>
+                        <span>Mettre à jour les albums existants</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input id="dups-auto-chk-trash" type="checkbox" checked class="w-3.5 h-3.5 rounded"/>
+                        <span>Déplacer les doublons dans la corbeille</span>
+                    </label>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                <span id="dups-auto-feedback" class="text-xs font-bold opacity-75"></span>
+                <div class="flex flex-wrap items-center gap-2 ml-auto">
+                    <button type="button" onclick="previewPageAutoSelect('dups')" class="ui-pill hover:bg-[var(--bg-hover)] px-4 py-2 rounded-full text-xs font-extrabold transition cursor-pointer">Pré-cocher selon la priorité</button>
+                    <button type="button" onclick="submitPageAutoResolve('dups')" class="plum-btn px-6 py-2 rounded-full text-xs font-extrabold shadow-md cursor-pointer">Appliquer</button>
+                </div>
+            </div>
+        </div>
+        <div id="dups-container" class="space-y-5 pb-10"></div>
+    </div>
+
+    <!-- ==================== VUE 8 : SIMILAIRES ==================== -->
+    <div id="tab-similar" class="hidden space-y-5 pr-3.5">
+        <div id="similar-sticky-header" class="sticky-view-header sticky-options-header space-y-3">
+          <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
+            <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
+                <h1 class="text-4xl font-extrabold tracking-tight leading-none">Similaires</h1>
+                <span id="similar-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 groupe</span>
+            </div>
+            <div class="sticky-header-actions ml-auto flex flex-wrap items-center gap-2.5">
+                <button id="btn-delete-checked-sims" type="button" onclick="deleteCheckedDuplicates()" class="hidden sticky-hide-on-stuck bg-rose-600 hover:bg-rose-500 text-white px-5 py-2.5 rounded-full text-xs font-extrabold shadow-md transition cursor-pointer">Supprimer la sélection</button>
+                <button id="similar-analyze-btn" type="button" onclick="runTask('SIMILAR')" class="sticky-hide-on-stuck plum-btn px-6 py-2.5 rounded-full text-xs font-extrabold shadow-md flex items-center gap-2 cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <span>Analyser</span>
+                </button>
+                <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                    <button id="similar-sort-filter-btn" type="button" onclick="togglePageSortFilterBar('similar')" title="Trier et filtrer"
+                            class="page-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                        </svg>
+                    </button>
+                    <button id="similar-options-btn" type="button" onclick="toggleSimilarOptionsBar()" title="Options d'affichage"
+                            class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                            <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+          </div>
+
+          <!-- MENU 1 SIMILAIRES : TRI & FILTRES -->
+          <div id="similar-sort-filter-drawer" class="hidden sticky-options-drawer page-sf-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3 text-xs pointer-events-auto">
+              <div class="flex items-center justify-between gap-2.5">
+                  <span class="text-[11px] font-bold opacity-65 px-1 shrink-0">Trier par</span>
+                  <div class="flex items-center gap-1.5 w-44">
+                      <select id="similar-sort-by" onchange="onComparisonControlsChanged('similar')"
+                              class="ui-pill flex-1 min-w-0 rounded-full px-3 py-1.5 text-xs font-bold outline-none cursor-pointer">
+                          <option value="date">Date</option>
+                          <option value="size">Taille récupérable</option>
+                          <option value="count">Nombre de fichiers</option>
+                          <option value="name">Nom</option>
+                      </select>
+                      <input type="hidden" id="similar-sort-order" value="desc"/>
+                      <button type="button" id="similar-sort-dir-btn" onclick="toggleComparisonSortOrder('similar')"
+                              title="Ordre décroissant (cliquer pour inverser)"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center hover:opacity-85 transition cursor-pointer shrink-0">
+                          <svg id="similar-sort-arrow" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                              <line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>
+                          </svg>
+                      </button>
+                  </div>
+              </div>
+              <div class="flex items-center justify-between gap-2.5">
+                  <span class="text-[11px] font-bold opacity-65 px-1 shrink-0">Filtrer par</span>
+                  <select id="similar-filter-by" onchange="onComparisonControlsChanged('similar')"
+                          class="ui-pill w-44 rounded-full px-3.5 py-1.5 text-xs font-bold outline-none cursor-pointer">
+                      <option value="ALL">Tous</option>
+                      <option value="EXACT_ONLY">Doublons exacts</option>
+                      <option value="DIFF_QUALITY">Qualités différentes</option>
+                      <option value="PHOTOS">Photos uniquement</option>
+                      <option value="VIDEOS">Vidéos uniquement</option>
+                      <option value="MULTI">Plus de 2 fichiers</option>
+                      <option value="CHECKED">Avec sélection</option>
+                  </select>
+              </div>
+          </div>
+
+          <!-- MENU 2 SIMILAIRES : OPTIONS D'AFFICHAGE -->
+          <div id="similar-options-drawer" class="hidden sticky-options-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3.5 text-xs pointer-events-auto">
+              <div class="space-y-2.5">
+                  <div class="text-[11px] font-bold opacity-60 px-1">Disposition</div>
+                  <div class="flex items-center gap-1.5">
+                      <button id="similar-layout-btn-GRID" type="button" onclick="setComparisonLayout('similar', 'GRID')"
+                              class="flex-1 min-w-0 rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer nav-item-active">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+                          <span>Grille</span>
+                      </button>
+                      <button id="similar-layout-btn-MASONRY" type="button" onclick="setComparisonLayout('similar', 'MASONRY')"
+                              class="flex-1 min-w-0 rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer ui-pill">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/></svg>
+                          <span>Mosaïque</span>
+                      </button>
+                  </div>
+                  <div class="flex items-center gap-2 px-0.5 pt-0.5">
+                      <span class="text-[10px] font-bold opacity-65 shrink-0">Compact</span>
+                      <input id="similar-density-slider" type="range" min="1" max="3" step="1" value="2"
+                             oninput="setPageDensity('similar', this.value)" aria-label="Densité d'espacement"
+                             class="phototo-size-slider gal-density-slider-sync w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                      <span class="text-[10px] font-bold opacity-65 shrink-0">Spacieux</span>
+                  </div>
+              </div>
+              <div class="space-y-1.5">
+                  <div class="text-[11px] font-bold opacity-60 px-1">Zoom</div>
+                  <div class="flex items-center gap-2 w-full">
+                      <button type="button" onclick="stepPageSlider('similar-size-slider', -1, v => setComparisonSize('similar', v))" title="Réduire la taille"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">−</button>
+                      <input id="similar-size-slider" type="range" min="1" max="5" step="1" value="3"
+                             oninput="setComparisonSize('similar', this.value)" aria-label="Taille des similaires"
+                             class="phototo-size-slider w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                      <button type="button" onclick="stepPageSlider('similar-size-slider', 1, v => setComparisonSize('similar', v))" title="Agrandir la taille"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">+</button>
+                  </div>
+              </div>
+              <div class="pt-2 border-t border-[var(--border-subtle)]">
+                  <button id="similar-page-settings-btn" type="button" onclick="openPageSettingsModal('similar')"
+                          title="Réglages des similaires"
+                          class="ui-pill rounded-full w-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold hover:bg-[var(--bg-hover)] transition cursor-pointer">
+                      <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                      <span>Réglages</span>
+                  </button>
+              </div>
+          </div>
+        </div>
+
+        <div id="similar-progress-card" class="hidden ui-card rounded-3xl p-4 space-y-3 shadow-sm">
+            <div id="similar-status-title" class="text-xs font-extrabold text-center">Prêt pour analyse</div>
+            <div class="w-full ui-pill rounded-full h-3.5 overflow-hidden relative">
+                <div id="cov-bar-similar" class="h-full transition-all duration-300" style="width:0%; background-color: var(--accent-bar);"></div>
+                <span id="cov-pct-similar" class="absolute inset-0 flex items-center justify-center text-[10px] font-extrabold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">0 %</span>
+            </div>
+            <div class="grid grid-cols-3 gap-3 max-w-2xl mx-auto text-center text-xs font-extrabold">
+                <div class="ui-pill rounded-2xl py-2 px-3" id="cov-label-similar">0 / 0<br><span class="font-semibold opacity-75">fichiers analysés</span></div>
+                <div class="ui-pill rounded-2xl py-2 px-3">Temps restant estimé :<br><span id="sims-eta-label" class="font-semibold opacity-75">--</span></div>
+                <div class="ui-pill rounded-2xl py-2 px-3"><span id="sims-count-banner">0</span> similarités<br><span class="font-semibold opacity-75">0 échecs</span></div>
+            </div>
+        </div>
+
+        <div id="similar-summary-bar" class="hidden">
+            <button id="similar-auto-btn" type="button" onclick="togglePageAutoPanel('similar')" class="ui-pill px-3.5 py-2 rounded-full text-xs font-extrabold">Guide de sélection</button>
+        </div>
+
+        <!-- Panneau Guide de sélection Similaires (s'ouvre sous la barre de synthèse) -->
+        <div id="similar-auto-panel" class="hidden ui-card rounded-3xl p-5 shadow-sm space-y-4">
+            <div class="flex items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-extrabold leading-tight">Guide de sélection — Similaires</h2>
+                    <p class="text-[11px] opacity-60">Définissez vos critères de priorité pour ne garder que la meilleure version de chaque série.</p>
+                </div>
+                <button type="button" onclick="togglePageAutoPanel('similar', false)" title="Fermer" class="w-7 h-7 rounded-full ui-pill hover:bg-[var(--bg-hover)] flex items-center justify-center text-xs font-bold cursor-pointer">✕</button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+                <div class="ui-pill rounded-2xl p-3.5 space-y-2 text-xs font-extrabold">
+                    <div class="text-[11px] opacity-65 uppercase tracking-wider">1 · Décision</div>
+                    <label class="flex items-center gap-2.5 cursor-pointer">
+                        <input type="radio" name="similar-auto-mode" value="KEEP_ONE" checked onchange="setPageAutoMode('similar', 'KEEP_ONE')" class="w-3.5 h-3.5"/>
+                        <span>Ne garder qu'un seul fichier</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 cursor-pointer">
+                        <input type="radio" name="similar-auto-mode" value="KEEP_BOTH" onchange="setPageAutoMode('similar', 'KEEP_BOTH')" class="w-3.5 h-3.5"/>
+                        <span>Garder tous les fichiers</span>
+                    </label>
+                </div>
+                <div id="similar-auto-priority-box" class="ui-pill rounded-2xl p-3.5 space-y-2 text-xs font-extrabold">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="text-[11px] opacity-65 uppercase tracking-wider">2 · Conserver en priorité</div>
+                        <button type="button" id="similar-add-priority-btn" onclick="addPageAutoPriority('similar')"
+                                class="text-[11px] font-extrabold text-[var(--accent)] hover:underline cursor-pointer">+ Ajouter une priorité</button>
+                    </div>
+                    <select id="similar-auto-priority" onchange="onComparisonControlsChanged('similar')"
+                            class="ui-card w-full rounded-full px-3.5 py-1.5 text-xs font-bold outline-none cursor-pointer">
+                        <option value="BEST_QUALITY">La meilleure qualité</option>
+                        <option value="NEWEST">Le plus récent</option>
+                        <option value="OLDEST">Le plus ancien</option>
+                        <option value="LARGEST">Le plus gros</option>
+                    </select>
+                    <div id="similar-extra-priorities" class="space-y-1.5"></div>
+                </div>
+                <div id="similar-auto-checks-box" class="ui-pill rounded-2xl p-3.5 space-y-2 text-xs font-bold">
+                    <div class="text-[11px] opacity-65 uppercase tracking-wider font-extrabold">3 · Règles & actions</div>
+                    <label class="flex items-start gap-2 cursor-pointer">
+                        <input id="similar-auto-chk-exact-only" type="checkbox" onchange="onComparisonControlsChanged('similar')" class="w-3.5 h-3.5 rounded mt-0.5 shrink-0"/>
+                        <span class="leading-snug">Uniquement les doublons exacts <span class="opacity-65 font-semibold">(même date, même qualité, même taille)</span></span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input id="similar-auto-chk-albums" type="checkbox" checked class="w-3.5 h-3.5 rounded"/>
+                        <span>Mettre à jour les albums existants</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input id="similar-auto-chk-trash" type="checkbox" checked class="w-3.5 h-3.5 rounded"/>
+                        <span>Déplacer les doublons dans la corbeille</span>
+                    </label>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                <span id="similar-auto-feedback" class="text-xs font-bold opacity-75"></span>
+                <div class="flex flex-wrap items-center gap-2 ml-auto">
+                    <button type="button" onclick="previewPageAutoSelect('similar')" class="ui-pill hover:bg-[var(--bg-hover)] px-4 py-2 rounded-full text-xs font-extrabold transition cursor-pointer">Pré-cocher selon la priorité</button>
+                    <button type="button" onclick="submitPageAutoResolve('similar')" class="plum-btn px-6 py-2 rounded-full text-xs font-extrabold shadow-md cursor-pointer">Appliquer</button>
+                </div>
+            </div>
+        </div>
+        <div id="similar-container" class="space-y-5 pb-10"></div>
+    </div>
+
+    <!-- ==================== VUE 9 : CORBEILLE ==================== -->
+    <div id="tab-trash" class="hidden space-y-5 pr-3.5">
+        <div id="trash-sticky-header" class="sticky-view-header sticky-options-header space-y-3">
+          <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
+            <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
+                <h1 class="text-4xl font-extrabold tracking-tight leading-none">Corbeille</h1>
+                <span id="trash-summary-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 élément</span>
+                <button id="trash-retention-badge" type="button" onclick="openPageSettingsModal('trash')" title="Modifier la durée de conservation"
+                        class="count-pill ui-card hover:bg-[var(--bg-hover)] px-3.5 py-1.5 rounded-full text-xs font-bold leading-none opacity-80 hover:opacity-100 transition cursor-pointer">
+                    Conservation : 30 j
+                </button>
+            </div>
+            <div class="sticky-header-actions ml-auto flex flex-wrap items-center gap-2.5">
+                <button id="trash-restore-all-btn" type="button" onclick="restoreAllTrash()"
+                        class="hidden sticky-hide-on-stuck ui-card hover:bg-emerald-500/20 hover:text-emerald-400 px-5 py-2.5 rounded-full text-xs font-extrabold shadow-sm flex items-center gap-1.5 transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                    <span>Tout restaurer</span>
+                </button>
+                <button id="trash-empty-btn" type="button" onclick="emptyAllTrash()"
+                        class="hidden sticky-hide-on-stuck bg-rose-600 hover:bg-rose-500 text-white px-5 py-2.5 rounded-full text-xs font-extrabold shadow-md flex items-center gap-1.5 transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                    <span>Vider</span>
+                </button>
+                <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                    <button id="trash-sort-filter-btn" type="button" onclick="togglePageSortFilterBar('trash')" title="Trier et grouper"
+                            class="page-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                        </svg>
+                    </button>
+                    <button id="trash-options-btn" type="button" onclick="toggleTrashOptionsBar()" title="Options d'affichage"
+                            class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                            <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+          </div>
+
+          <!-- MENU 1 CORBEILLE : TRI & GROUPEMENT -->
+          <div id="trash-sort-filter-drawer" class="hidden sticky-options-drawer page-sf-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3 text-xs pointer-events-auto">
+              <div class="space-y-2">
+                  <input type="hidden" id="trash-group-by" value="NONE"/>
+                  <div id="trash-group-by-pills" class="ui-pill rounded-full p-0.5 flex items-center gap-0.5 w-full">
+                      <button type="button" data-group-val="DAY" onclick="setSegmentedGroupBy('trash-group-by','DAY',onTrashControlsChanged)"
+                              class="flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Jour</button>
+                      <button type="button" data-group-val="WEEK" onclick="setSegmentedGroupBy('trash-group-by','WEEK',onTrashControlsChanged)"
+                              class="flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Semaine</button>
+                      <button type="button" data-group-val="MONTH" onclick="setSegmentedGroupBy('trash-group-by','MONTH',onTrashControlsChanged)"
+                              class="flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Mois</button>
+                      <button type="button" data-group-val="YEAR" onclick="setSegmentedGroupBy('trash-group-by','YEAR',onTrashControlsChanged)"
+                              class="flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Année</button>
+                      <button type="button" data-group-val="NONE" onclick="setSegmentedGroupBy('trash-group-by','NONE',onTrashControlsChanged)"
+                              class="nav-item-active flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center transition cursor-pointer whitespace-nowrap">Aucun</button>
+                  </div>
+                  <div class="ui-pill rounded-full p-0.5 flex items-center gap-1 w-full">
+                      <span class="text-[10px] font-bold opacity-55 pl-3 shrink-0">Trier</span>
+                      <div class="relative flex-1 min-w-0">
+                          <select id="trash-sort-by" onchange="onTrashControlsChanged()"
+                                  style="-webkit-appearance:none;appearance:none;"
+                                  class="w-full h-7 rounded-full pl-2 pr-7 bg-transparent text-xs font-bold outline-none cursor-pointer">
+                              <option value="trashed_at">Date de suppression</option>
+                              <option value="date">Date du média</option>
+                              <option value="days_left">Jours restants</option>
+                              <option value="size">Taille</option>
+                              <option value="name">Nom</option>
+                          </select>
+                          <svg class="w-3.5 h-3.5 opacity-60 pointer-events-none" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                      </div>
+                      <input type="hidden" id="trash-sort-order" value="desc"/>
+                      <button type="button" id="trash-sort-dir-btn" onclick="toggleTrashSortOrder()"
+                              title="Ordre décroissant (cliquer pour inverser)"
+                              class="w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0">
+                          <svg id="trash-sort-arrow" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                              <line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>
+                          </svg>
+                      </button>
+                  </div>
+              </div>
+          </div>
+
+          <!-- MENU 2 CORBEILLE : OPTIONS D'AFFICHAGE -->
+          <div id="trash-options-drawer" class="hidden sticky-options-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3.5 text-xs pointer-events-auto">
+              <div class="space-y-2.5">
+                  <div class="text-[11px] font-bold opacity-60 px-1">Disposition</div>
+                  <div class="flex items-center gap-1.5">
+                      <button id="trash-layout-btn-GRID" type="button" onclick="setTrashLayout('GRID')"
+                              class="flex-1 min-w-0 rounded-full px-2 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer nav-item-active">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+                          <span>Grille</span>
+                      </button>
+                      <button id="trash-layout-btn-MASONRY" type="button" onclick="setTrashLayout('MASONRY')"
+                              class="flex-1 min-w-0 rounded-full px-2 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer ui-pill">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/></svg>
+                          <span>Mosaïque</span>
+                      </button>
+                      <button id="trash-layout-btn-LIST" type="button" onclick="setTrashLayout('LIST')"
+                              class="flex-1 min-w-0 rounded-full px-2 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer ui-pill">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg>
+                          <span>Liste</span>
+                      </button>
+                  </div>
+                  <div id="trash-list-cols-wrap" class="hidden items-center justify-between gap-2 pt-0.5">
+                      <span class="text-[11px] font-bold opacity-60 px-1 shrink-0">Colonnes</span>
+                      <div class="ui-pill rounded-full p-0.5 flex items-center gap-0.5">
+                          <button type="button" data-list-col="1" onclick="setPageListCols('trash', 1)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">1</button>
+                          <button type="button" data-list-col="2" onclick="setPageListCols('trash', 2)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">2</button>
+                          <button type="button" data-list-col="3" onclick="setPageListCols('trash', 3)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">3</button>
+                          <button type="button" data-list-col="4" onclick="setPageListCols('trash', 4)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">4</button>
+                      </div>
+                  </div>
+                  <div class="flex items-center gap-2 px-0.5 pt-0.5">
+                      <span class="text-[10px] font-bold opacity-65 shrink-0">Compact</span>
+                      <input id="trash-density-slider" type="range" min="1" max="3" step="1" value="2"
+                             oninput="setPageDensity('trash', this.value)" aria-label="Densité d'espacement"
+                             class="phototo-size-slider gal-density-slider-sync w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                      <span class="text-[10px] font-bold opacity-65 shrink-0">Spacieux</span>
+                  </div>
+              </div>
+              <div class="space-y-1.5">
+                  <div class="text-[11px] font-bold opacity-60 px-1">Zoom</div>
+                  <div class="flex items-center gap-2 w-full">
+                      <button type="button" onclick="stepPageSlider('trash-size-slider', -1, setTrashSize)" title="Réduire la taille"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">−</button>
+                      <input id="trash-size-slider" type="range" min="1" max="5" step="1" value="3"
+                             oninput="setTrashSize(this.value)" aria-label="Taille de la corbeille"
+                             class="phototo-size-slider w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                      <button type="button" onclick="stepPageSlider('trash-size-slider', 1, setTrashSize)" title="Agrandir la taille"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">+</button>
+                  </div>
+              </div>
+              <div class="pt-2 border-t border-[var(--border-subtle)]">
+                  <button id="trash-page-settings-btn" type="button" onclick="openPageSettingsModal('trash')"
+                          title="Réglages de la corbeille"
+                          class="ui-pill rounded-full w-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold hover:bg-[var(--bg-hover)] transition cursor-pointer">
+                      <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                      <span>Réglages</span>
+                  </button>
+              </div>
+          </div>
+        </div>
+
+        <div id="trash-grid" class="space-y-6 pb-10"></div>
+    </div>
+
+    <!-- ==================== VUE 10 : PARAMÈTRES (HUB & SOUS-PAGES DÉDIÉES) ==================== -->

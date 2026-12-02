@@ -629,3 +629,14 @@ def get_hardware_runtime_config() -> dict:
         "paddle_enable_mkldnn": True,
         "torch_device": "cpu"
     }
+
+
+def get_ort_providers() -> list[str]:
+    """Retourne les fournisseurs ONNX Runtime disponibles par ordre de priorité GPU -> CPU."""
+    try:
+        import onnxruntime as ort
+        avail = ort.get_available_providers()
+        preferred = [p for p in ("CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider") if p in avail]
+        return preferred or avail
+    except Exception:
+        return ["CPUExecutionProvider"]

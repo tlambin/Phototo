@@ -1057,7 +1057,7 @@ async function _shareMediaItems(items) {
             const norm = rawPath.replace(/\\/g, '/');
             await navigator.clipboard.writeText(norm);
             _recordClientMediaActivity('MEDIA_SHARE', 'Fichier partagé', `${fileName} (chemin copié)`, [rawPath]);
-            alert(`Chemin copié dans le presse-papiers :\n${norm}`);
+            showAppToast(`Chemin copié dans le presse-papiers : ${norm}`, 'success');
         } catch (e) {}
         return;
     }
@@ -1077,7 +1077,7 @@ async function _shareMediaItems(items) {
     try {
         await navigator.clipboard.writeText(displayPaths.join('\n'));
         _recordClientMediaActivity('MEDIA_SHARE', 'Fichiers partagés', `${displayPaths.length} chemin(s) copié(s)`, displayPaths);
-        alert(`${displayPaths.length} chemins copiés dans le presse-papiers.`);
+        showAppToast(`${displayPaths.length} chemins copiés dans le presse-papiers.`, 'success');
     } catch (e) {}
 }
 
@@ -1227,7 +1227,7 @@ async function revealLightboxMediaInFolder() {
         body: JSON.stringify({ source_path: item.source_path })
     });
     if (!res.ok) {
-        alert('Impossible d’ouvrir le dossier du média.');
+        showAppToast('Impossible d’ouvrir le dossier du média.', 'error');
     }
 }
 
@@ -1263,7 +1263,7 @@ async function saveLightboxTitleEdit() {
     });
     if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        alert(err.detail || 'Impossible de renommer ce fichier.');
+        showAppToast(err.detail || 'Impossible de renommer ce fichier.', 'error');
         return;
     }
     const data = await res.json();
@@ -1393,7 +1393,7 @@ async function saveLightboxDateEdit() {
         })
     });
     if (!res.ok) {
-        alert('Impossible de mettre à jour la date.');
+        showAppToast('Impossible de mettre à jour la date.', 'error');
         return;
     }
     cancelLightboxDateEdit();
@@ -1428,7 +1428,7 @@ async function saveLightboxNoteEdit() {
         body: JSON.stringify({ source_paths: [item.source_path], description: inp.value.trim() })
     });
     if (!res.ok) {
-        alert("Impossible d'enregistrer la note.");
+        showAppToast("Impossible d'enregistrer la note.", 'error');
         return;
     }
     cancelLightboxNoteEdit();
@@ -1965,7 +1965,7 @@ async function runSingleMediaAnalysis(runFaces, runVisual, forceFaces = false) {
     document.getElementById('lb-analyze-results')?.classList.remove('hidden');
 
     if (!res.ok) {
-        alert("Erreur lors de l'analyse du média.");
+        showAppToast("Erreur lors de l'analyse du média.", 'error');
         closeLightboxAnalyzeModal();
         return;
     }
@@ -2277,7 +2277,7 @@ async function _applyLightboxFaceReassign(payload) {
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        alert('Impossible de modifier cette personne.');
+        showAppToast('Impossible de modifier cette personne.', 'error');
         renderLightboxFacesEditor();
         return false;
     }
@@ -2327,7 +2327,7 @@ async function removeLightboxFace(faceId) {
         body: JSON.stringify({ face_ids: [faceId], action: 'IGNORE' })
     });
     if (!res.ok) {
-        alert('Impossible de supprimer ce visage.');
+        showAppToast('Impossible de supprimer ce visage.', 'error');
         return;
     }
     await loadLightboxMetadataInfo();
@@ -2885,7 +2885,7 @@ async function addLightboxMediaToAlbum(albumName) {
             })
         });
         if (!res.ok) {
-            alert("Impossible d'ajouter la sélection à cet album.");
+            showAppToast("Impossible d'ajouter la sélection à cet album.", 'error');
             return;
         }
         closeLightboxAlbumsEditor();
@@ -2909,7 +2909,7 @@ async function addLightboxMediaToAlbum(albumName) {
         })
     });
     if (!res.ok) {
-        alert("Impossible d'ajouter à cet album.");
+        showAppToast("Impossible d'ajouter à cet album.", 'error');
         return;
     }
     await _refreshAfterLightboxAlbumChange();
@@ -2928,7 +2928,7 @@ async function removeLightboxMediaFromAlbum(albumName) {
         })
     });
     if (!res.ok) {
-        alert("Impossible de retirer de cet album.");
+        showAppToast("Impossible de retirer de cet album.", 'error');
         return;
     }
     await _refreshAfterLightboxAlbumChange();
@@ -2947,7 +2947,7 @@ async function setLightboxPrimaryAlbum(albumName) {
         })
     });
     if (!res.ok) {
-        alert("Impossible de définir cet album comme principal.");
+        showAppToast("Impossible de définir cet album comme principal.", 'error');
         return;
     }
     await _refreshAfterLightboxAlbumChange();
@@ -2962,7 +2962,7 @@ async function setLightboxMediaAsAlbumCover(albumId) {
         body: JSON.stringify({ album_id: albumId, cover_path: d.dest_path })
     });
     if (!res.ok) {
-        alert("Impossible de modifier la couverture.");
+        showAppToast("Impossible de modifier la couverture.", 'error');
         return;
     }
     await _refreshAfterLightboxAlbumChange();

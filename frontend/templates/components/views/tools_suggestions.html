@@ -1,0 +1,472 @@
+    <div id="tab-tools" class="hidden space-y-5 pb-12 pr-3.5">
+        <div id="tools-sticky-header" class="sticky-view-header flex flex-wrap items-center justify-between gap-4">
+            <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
+                <h1 class="text-4xl font-extrabold tracking-tight leading-none">Outils</h1>
+                <span id="tools-summary-pill" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 média · 0,00 Go</span>
+            </div>
+        </div>
+
+        <!-- RANGÉE SUPÉRIEURE : ÉDITEUR PHOTO · ÉDITEUR VIDÉO · OUTILS IA -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <button type="button" onclick="openEditorFromTools('PHOTO')"
+                    class="ui-card hover:bg-[var(--bg-hover)] rounded-3xl p-4 flex items-center gap-3.5 text-left shadow-sm transition group cursor-pointer">
+                <div class="w-11 h-11 rounded-2xl ui-pill flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <div class="text-sm font-extrabold leading-tight">Éditeur photo</div>
+                    <div class="text-[11px] opacity-60 truncate mt-0.5">Recadrage, lumière &amp; filtres</div>
+                </div>
+            </button>
+
+            <button type="button" onclick="openEditorFromTools('VIDEO')"
+                    class="ui-card hover:bg-[var(--bg-hover)] rounded-3xl p-4 flex items-center gap-3.5 text-left shadow-sm transition group cursor-pointer">
+                <div class="w-11 h-11 rounded-2xl ui-pill flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="3"/><path d="M7 3v18M17 3v18M2 12h20"/></svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <div class="text-sm font-extrabold leading-tight">Éditeur vidéo</div>
+                    <div class="text-[11px] opacity-60 truncate mt-0.5">Découpe, audio &amp; encodage</div>
+                </div>
+            </button>
+
+            <button id="tools-ai-open-btn" type="button" onclick="openToolsAiModal()"
+                    class="ui-card hover:bg-[var(--bg-hover)] rounded-3xl p-4 flex items-center gap-3.5 text-left shadow-sm transition group cursor-pointer">
+                <div class="w-11 h-11 rounded-2xl ui-pill flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9Z"/></svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <div class="text-sm font-extrabold leading-tight">Outils IA</div>
+                    <div class="text-[11px] opacity-60 truncate mt-0.5">OCR, CLIP, visages &amp; catégories</div>
+                </div>
+            </button>
+        </div>
+
+        <!-- FENÊTRES PRINCIPALES : RECHERCHE DE DOUBLONS & RECHERCHE DE SIMILAIRES -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3.5 flex flex-col justify-between">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h2 class="text-sm font-extrabold leading-tight">Recherche de doublons</h2>
+                            <p class="text-[11px] opacity-60 truncate">Copies identiques à nettoyer pour libérer de l'espace</p>
+                        </div>
+                    </div>
+                    <span class="ui-pill px-3 py-1 rounded-full text-xs font-extrabold tabular-nums shrink-0"><span id="st-dups">0</span> groupe(s)</span>
+                </div>
+
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between text-[10px] font-bold opacity-70">
+                        <span>Couverture de l'analyse</span>
+                        <span id="tools-cov-text-dedup" class="tabular-nums">0 / 0 (0 %)</span>
+                    </div>
+                    <div class="w-full ui-pill rounded-full h-2 overflow-hidden">
+                        <div id="tools-cov-bar-dedup" class="h-full transition-all duration-300" style="width:0%; background-color: var(--accent-bar);"></div>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+                    <button type="button" onclick="switchTab('dups')"
+                            class="ui-pill hover:bg-[var(--bg-hover)] px-4 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                        Ouvrir
+                    </button>
+                    <button type="button" onclick="switchTab('dups'); runTask('DEDUP')"
+                            class="plum-btn px-4 py-1.5 rounded-full text-xs font-extrabold shadow-sm flex items-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <span>Analyser</span>
+                    </button>
+                </div>
+            </section>
+
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3.5 flex flex-col justify-between">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="M18 7h2a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-2"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h2 class="text-sm font-extrabold leading-tight">Recherche de similaires</h2>
+                            <p class="text-[11px] opacity-60 truncate">Rafales, prises proches et variantes visuelles</p>
+                        </div>
+                    </div>
+                    <span class="ui-pill px-3 py-1 rounded-full text-xs font-extrabold tabular-nums shrink-0"><span id="st-sims">0</span> groupe(s)</span>
+                </div>
+
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between text-[10px] font-bold opacity-70">
+                        <span>Couverture de l'analyse</span>
+                        <span id="tools-cov-text-similar" class="tabular-nums">0 / 0 (0 %)</span>
+                    </div>
+                    <div class="w-full ui-pill rounded-full h-2 overflow-hidden">
+                        <div id="tools-cov-bar-similar" class="h-full transition-all duration-300" style="width:0%; background-color: var(--accent-bar);"></div>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+                    <button type="button" onclick="switchTab('similar')"
+                            class="ui-pill hover:bg-[var(--bg-hover)] px-4 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                        Ouvrir
+                    </button>
+                    <button type="button" onclick="switchTab('similar'); runTask('SIMILAR')"
+                            class="plum-btn px-4 py-1.5 rounded-full text-xs font-extrabold shadow-sm flex items-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <span>Analyser</span>
+                    </button>
+                </div>
+            </section>
+        </div>
+
+        <!-- FENÊTRE SUGGESTIONS -->
+        <section class="ui-card rounded-3xl p-5 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        <h2 class="text-sm font-extrabold leading-tight">Suggestions</h2>
+                        <p class="text-[11px] opacity-60 truncate">Tri intelligent (décor, personnes, lieux), rotations, photos floues, fichiers lourds et métadonnées.</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" onclick="runTask('SUGGESTIONS')"
+                            class="plum-btn px-4 py-1.5 rounded-full text-xs font-extrabold shadow-sm flex items-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <span>Tout analyser</span>
+                    </button>
+                    <button type="button" onclick="loadToolsSuggestionsSummary(true)" title="Actualiser les suggestions"
+                            class="w-9 h-9 rounded-full ui-pill hover:bg-[var(--bg-hover)] flex items-center justify-center transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 opacity-80" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Barre de progression en direct quand une analyse de suggestion tourne -->
+            <div id="tools-sug-progress-card" class="hidden ui-pill rounded-2xl p-3.5 space-y-2">
+                <div class="flex items-center justify-between gap-2 text-xs font-extrabold">
+                    <span id="tools-sug-status-title" class="truncate">Analyse des suggestions</span>
+                    <span id="tools-sug-progress-meta" class="text-[11px] opacity-75 tabular-nums shrink-0">0 / 0 • --</span>
+                </div>
+                <div class="w-full ui-card rounded-full h-2.5 overflow-hidden relative">
+                    <div id="tools-sug-progress-bar" class="h-full transition-all duration-300" style="width:0%; background-color: var(--accent-bar);"></div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <!-- 1. Albums & Événements -->
+                <div id="tools-sug-card-albums" class="ui-pill rounded-2xl p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="text-xs font-extrabold leading-snug">Albums &amp; Événements</div>
+                            <span class="ui-card px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums shrink-0"><span id="tools-sug-albums-count">0</span></span>
+                        </div>
+                        <p class="text-[11px] opacity-65 leading-snug">Ajouts d'albums (décor, personnes, lieu) · <span id="tools-sug-albums-meta">0 nouvel album</span></p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-1.5">
+                        <button type="button" onclick="switchTab('sug-albums')"
+                                class="ui-card hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                            Ouvrir
+                        </button>
+                        <button type="button" onclick="openSuggestionAndAnalyze('albums')"
+                                class="plum-btn px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-sm cursor-pointer">
+                            Analyser
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. Suggestion de rotation -->
+                <div id="tools-sug-card-rotation" class="ui-pill rounded-2xl p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="text-xs font-extrabold leading-snug">Rotation suggérée</div>
+                            <span class="ui-card px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums shrink-0"><span id="tools-sug-rotation-count">0</span></span>
+                        </div>
+                        <p class="text-[11px] opacity-65 leading-snug">Photos penchées ou à l'envers · <span id="tools-sug-rotation-meta">Non analysé</span></p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-1.5">
+                        <button type="button" onclick="switchTab('sug-rotation')"
+                                class="ui-card hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                            Ouvrir
+                        </button>
+                        <button id="tools-btn-scan-rotation" type="button" onclick="openSuggestionAndAnalyze('rotation')"
+                                class="plum-btn px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-sm cursor-pointer">
+                            Analyser
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. Qualité : Flou & Exposition -->
+                <div id="tools-sug-card-blurry" class="ui-pill rounded-2xl p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="text-xs font-extrabold leading-snug">Qualité : Flou &amp; Expo</div>
+                            <span class="ui-card px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums shrink-0"><span id="tools-sug-blurry-count">0</span></span>
+                        </div>
+                        <p class="text-[11px] opacity-65 leading-snug">Photos floues, sombres ou cramées · <span id="tools-sug-blurry-meta">Non analysé</span></p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-1.5">
+                        <button type="button" onclick="switchTab('sug-blurry')"
+                                class="ui-card hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                            Ouvrir
+                        </button>
+                        <button id="tools-btn-scan-blur" type="button" onclick="openSuggestionAndAnalyze('blurry')"
+                                class="plum-btn px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-sm cursor-pointer">
+                            Analyser
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 4. Localisation manquante (GPS) -->
+                <div id="tools-sug-card-gps" class="ui-pill rounded-2xl p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="text-xs font-extrabold leading-snug">Lieux manquants (GPS)</div>
+                            <span class="ui-card px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums shrink-0"><span id="tools-sug-gps-count">0</span></span>
+                        </div>
+                        <p class="text-[11px] opacity-65 leading-snug">Photos sans GPS prises peu avant ou après un média géolocalisé.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-1.5">
+                        <button type="button" onclick="switchTab('sug-missing_gps')"
+                                class="ui-card hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                            Ouvrir
+                        </button>
+                        <button type="button" onclick="openSuggestionAndAnalyze('missing_gps')"
+                                class="plum-btn px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-sm cursor-pointer">
+                            Analyser
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 5. Personnes à nommer & fusionner -->
+                <div id="tools-sug-card-people" class="ui-pill rounded-2xl p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="text-xs font-extrabold leading-snug">Personnes à trier</div>
+                            <span class="ui-card px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums shrink-0"><span id="tools-sug-people-count">0</span></span>
+                        </div>
+                        <p class="text-[11px] opacity-65 leading-snug">Visages similaires &amp; inconnus · <span id="tools-sug-people-meta">0 fusion · 0 inconnu</span></p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-1.5">
+                        <button type="button" onclick="switchTab('sug-people')"
+                                class="ui-card hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                            Ouvrir
+                        </button>
+                        <button type="button" onclick="openSuggestionAndAnalyze('people')"
+                                class="plum-btn px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-sm cursor-pointer">
+                            Analyser
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 6. Captures d'écran & Documents -->
+                <div id="tools-sug-card-screenshots" class="ui-pill rounded-2xl p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="text-xs font-extrabold leading-snug">Captures &amp; Docs</div>
+                            <span class="ui-card px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums shrink-0"><span id="tools-sug-screenshots-count">0</span></span>
+                        </div>
+                        <p class="text-[11px] opacity-65 leading-snug">Captures d'écran &amp; textes OCR anciens à archiver ou supprimer.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-1.5">
+                        <button type="button" onclick="switchTab('sug-screenshots')"
+                                class="ui-card hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                            Ouvrir
+                        </button>
+                        <button type="button" onclick="openSuggestionAndAnalyze('screenshots')"
+                                class="plum-btn px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-sm cursor-pointer">
+                            Analyser
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 7. Gros fichiers & Courtes vidéos -->
+                <div id="tools-sug-card-large" class="ui-pill rounded-2xl p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="text-xs font-extrabold leading-snug">Stockage &amp; Courtes</div>
+                            <span class="ui-card px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums shrink-0"><span id="tools-sug-large-count">0</span></span>
+                        </div>
+                        <p class="text-[11px] opacity-65 leading-snug">Gros fichiers &amp; micro-vidéos · <span id="tools-sug-large-meta">0 Mo</span></p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-1.5">
+                        <button type="button" onclick="switchTab('sug-large')"
+                                class="ui-card hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                            Ouvrir
+                        </button>
+                        <button type="button" onclick="openSuggestionAndAnalyze('large')"
+                                class="plum-btn px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-sm cursor-pointer">
+                            Analyser
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 8. Fichiers sans métadonnées -->
+                <div id="tools-sug-card-missing" class="ui-pill rounded-2xl p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="text-xs font-extrabold leading-snug">Sans métadonnées</div>
+                            <span id="tools-missing-meta-pill" class="ui-card px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums shrink-0"><span id="st-missing-meta">0</span></span>
+                        </div>
+                        <p class="text-[11px] opacity-65 leading-snug">Dates absentes ou système à réparer depuis EXIF/Takeout.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-1.5">
+                        <button type="button" onclick="switchTab('sug-missing_meta')"
+                                class="ui-card hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                            Ouvrir
+                        </button>
+                        <button id="btn-retry-meta" type="button" onclick="openSuggestionAndAnalyze('missing_meta')"
+                                class="plum-btn px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-sm cursor-pointer">
+                            Analyser
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- ==================== VUE 6b : PAGE DEDIEE D'UN OUTIL / SUGGESTION ==================== -->
+    <div id="tab-suggestion-page" class="hidden space-y-5 pr-3.5">
+        <div id="sug-sticky-header" class="sticky-view-header sticky-options-header space-y-3">
+          <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
+            <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
+                <button id="sug-back-btn" type="button" onclick="goBackFromSugPage()" title="Retour"
+                        class="ui-card hover:bg-[var(--bg-hover)] w-9 h-9 rounded-full flex items-center justify-center shadow-sm transition cursor-pointer shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <h1 id="sug-page-title" class="text-4xl font-extrabold tracking-tight leading-none">Suggestions</h1>
+                <span id="sug-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 élément</span>
+            </div>
+            <div class="sticky-header-actions ml-auto flex flex-wrap items-center gap-2.5">
+                <button id="sug-header-action-btn" type="button" onclick="runSugPagePrimaryAction()"
+                        class="hidden sticky-hide-on-stuck ui-card hover:bg-[var(--bg-hover)] px-5 py-2.5 rounded-full text-xs font-extrabold shadow-sm transition cursor-pointer">
+                    Appliquer
+                </button>
+                <button id="sug-analyze-btn" type="button" onclick="runCurrentSugToolAnalyze()"
+                        class="sticky-hide-on-stuck plum-btn px-6 py-2.5 rounded-full text-xs font-extrabold shadow-md flex items-center gap-2 cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <span id="sug-analyze-btn-label">Analyser</span>
+                </button>
+                <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                    <button id="sug-sort-filter-btn" type="button" onclick="togglePageSortFilterBar('sug')" title="Trier et filtrer"
+                            class="page-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                        </svg>
+                    </button>
+                    <button id="sug-options-btn" type="button" onclick="toggleSugOptionsBar()" title="Options d'affichage"
+                            class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                            <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+          </div>
+
+          <!-- MENU 1 SUGGESTIONS : TRI & FILTRES -->
+          <div id="sug-sort-filter-drawer" class="hidden sticky-options-drawer page-sf-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3 text-xs pointer-events-auto">
+              <div id="sug-sort-pill" class="flex items-center justify-between gap-2.5">
+                  <span class="text-[11px] font-bold opacity-65 px-1 shrink-0">Trier par</span>
+                  <div class="flex items-center gap-1.5 w-44">
+                      <select id="sug-sort-by" onchange="onSugPageControlsChanged()"
+                              class="ui-pill flex-1 min-w-0 rounded-full px-3 py-1.5 text-xs font-bold outline-none cursor-pointer"></select>
+                      <input type="hidden" id="sug-sort-order" value="desc"/>
+                      <button type="button" id="sug-sort-dir-btn" onclick="toggleSugPageSortOrder()"
+                              title="Ordre décroissant (cliquer pour inverser)"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center hover:opacity-85 transition cursor-pointer shrink-0">
+                          <svg id="sug-sort-arrow" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                              <line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>
+                          </svg>
+                      </button>
+                  </div>
+              </div>
+              <div id="sug-filter-pill" class="flex items-center justify-between gap-2.5">
+                  <span class="text-[11px] font-bold opacity-65 px-1 shrink-0">Filtrer par</span>
+                  <select id="sug-filter-by" onchange="onSugPageFilterChanged()"
+                          class="ui-pill w-44 rounded-full px-3.5 py-1.5 text-xs font-bold outline-none cursor-pointer"></select>
+              </div>
+          </div>
+
+          <!-- MENU 2 SUGGESTIONS : OPTIONS D'AFFICHAGE -->
+          <div id="sug-options-drawer" class="hidden sticky-options-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3.5 text-xs pointer-events-auto">
+              <div id="sug-layout-size-pill" class="space-y-2.5">
+                  <div class="text-[11px] font-bold opacity-60 px-1">Disposition</div>
+                  <div class="flex items-center gap-1.5">
+                      <button id="sug-layout-btn-GRID" type="button" onclick="setSugPageLayout('GRID')"
+                              class="flex-1 min-w-0 rounded-full px-2 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer nav-item-active">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+                          <span>Grille</span>
+                      </button>
+                      <button id="sug-layout-btn-MASONRY" type="button" onclick="setSugPageLayout('MASONRY')"
+                              class="flex-1 min-w-0 rounded-full px-2 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer ui-pill">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/></svg>
+                          <span>Mosaïque</span>
+                      </button>
+                      <button id="sug-layout-btn-LIST" type="button" onclick="setSugPageLayout('LIST')"
+                              class="flex-1 min-w-0 rounded-full px-2 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer ui-pill">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg>
+                          <span>Liste</span>
+                      </button>
+                  </div>
+                  <div id="sug-list-cols-wrap" class="hidden items-center justify-between gap-2 pt-0.5">
+                      <span class="text-[11px] font-bold opacity-60 px-1 shrink-0">Colonnes</span>
+                      <div class="ui-pill rounded-full p-0.5 flex items-center gap-0.5">
+                          <button type="button" data-list-col="1" onclick="setPageListCols('sug', 1)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">1</button>
+                          <button type="button" data-list-col="2" onclick="setPageListCols('sug', 2)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">2</button>
+                          <button type="button" data-list-col="3" onclick="setPageListCols('sug', 3)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">3</button>
+                          <button type="button" data-list-col="4" onclick="setPageListCols('sug', 4)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">4</button>
+                      </div>
+                  </div>
+                  <div class="flex items-center gap-2 px-0.5 pt-0.5">
+                      <span class="text-[10px] font-bold opacity-65 shrink-0">Compact</span>
+                      <input id="sug-density-slider" type="range" min="1" max="3" step="1" value="2"
+                             oninput="setPageDensity('sug', this.value)" aria-label="Densité d'espacement"
+                             class="phototo-size-slider gal-density-slider-sync w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                      <span class="text-[10px] font-bold opacity-65 shrink-0">Spacieux</span>
+                  </div>
+              </div>
+              <div class="space-y-1.5">
+                  <div class="text-[11px] font-bold opacity-60 px-1">Zoom</div>
+                  <div class="flex items-center gap-2 w-full">
+                      <button type="button" onclick="stepPageSlider('sug-size-slider', -1, setSugPageSize)" title="Réduire la taille"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">−</button>
+                      <input id="sug-size-slider" type="range" min="1" max="5" step="1" value="3"
+                             oninput="setSugPageSize(this.value)" aria-label="Taille des suggestions"
+                             class="phototo-size-slider w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                      <button type="button" onclick="stepPageSlider('sug-size-slider', 1, setSugPageSize)" title="Agrandir la taille"
+                              class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">+</button>
+                  </div>
+              </div>
+              <div class="pt-2 border-t border-[var(--border-subtle)]">
+                  <button id="sug-page-settings-btn" type="button" onclick="openCurrentSugPageSettings()"
+                          title="Réglages de cet outil"
+                          class="ui-pill rounded-full w-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold hover:bg-[var(--bg-hover)] transition cursor-pointer">
+                      <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                      <span>Réglages</span>
+                  </button>
+              </div>
+          </div>
+        </div>
+
+        <div id="sug-progress-card" class="hidden ui-card rounded-3xl p-4 space-y-3 shadow-sm">
+            <div id="sug-status-title" class="text-xs font-extrabold text-center">Analyse</div>
+            <div class="w-full ui-pill rounded-full h-3.5 overflow-hidden relative">
+                <div id="cov-bar-sug" class="h-full transition-all duration-300" style="width:0%; background-color: var(--accent-bar);"></div>
+                <span id="cov-pct-sug" class="absolute inset-0 flex items-center justify-center text-[10px] font-extrabold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">0 %</span>
+            </div>
+            <div class="grid grid-cols-3 gap-3 max-w-2xl mx-auto text-center text-xs font-extrabold">
+                <div class="ui-pill rounded-2xl py-2 px-3" id="cov-label-sug">0 / 0<br><span class="font-semibold opacity-75">fichiers analysés</span></div>
+                <div class="ui-pill rounded-2xl py-2 px-3">Temps restant estimé :<br><span id="sug-eta-label" class="font-semibold opacity-75">--</span></div>
+                <div class="ui-pill rounded-2xl py-2 px-3"><span id="sug-found-banner">0</span> suggestion(s)<br><span class="font-semibold opacity-75">détectée(s)</span></div>
+            </div>
+        </div>
+
+        <div id="sug-summary-bar" class="hidden ui-card rounded-full px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs font-extrabold shadow-sm"></div>
+        <div id="sug-container" class="space-y-6 pb-10"></div>
+    </div>
+
+    <!-- ==================== VUE RECHERCHE DEDIEE ==================== -->

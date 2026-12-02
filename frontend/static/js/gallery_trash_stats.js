@@ -1420,7 +1420,7 @@ async function promptCreateSmartCategory(parentId = null) {
     if (!res.ok) {
         try {
             const err = await res.json();
-            alert(err.detail || "Impossible de créer la catégorie.");
+            showAppToast(err.detail || "Impossible de créer la catégorie.", 'error');
         } catch (e) {}
         return;
     }

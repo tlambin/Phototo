@@ -98,7 +98,7 @@ async function openMetadataModalSingle(encSrc) {
 }
 async function openMetadataModalForSelection() {
     const arr = Array.from(selectedGalleryPaths);
-    if (!arr.length) { alert("Cochez d'abord une ou plusieurs photos dans la Galerie."); return; }
+    if (!arr.length) { showAppToast("Cochez d'abord une ou plusieurs photos dans la Galerie.", 'info'); return; }
     metaTargetSourcePaths = arr;
     const tsMap = {}; currentGalleryItems.forEach(i => tsMap[i.source_path] = i.timestamp || 0);
     metaTargetOriginalTimestamps = arr.map(s => tsMap[s] || 0);

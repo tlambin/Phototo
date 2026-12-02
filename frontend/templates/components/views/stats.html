@@ -1,0 +1,142 @@
+    <div id="tab-stats" class="hidden space-y-6 pb-12 pr-3.5">
+        <div id="stats-sticky-header" class="sticky-view-header flex flex-wrap items-center justify-between gap-4">
+            <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
+                <h1 class="text-4xl font-extrabold tracking-tight leading-none">Statistiques</h1>
+                <span id="stats-summary-pill" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 média · 0,00 Go</span>
+            </div>
+            <button type="button" onclick="loadStatsPage()"
+                    class="sticky-hide-on-stuck ui-card hover:bg-[var(--bg-hover)] px-4 py-2 rounded-full text-xs font-extrabold shadow-sm flex items-center gap-2 transition cursor-pointer">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                <span>Actualiser</span>
+            </button>
+        </div>
+
+        <!-- Types de médias : Photos | Vidéos | Images animées | Formats -->
+        <section class="space-y-3">
+            <h2 class="text-xs font-extrabold uppercase tracking-wider opacity-65 px-1">Types de médias &amp; Formats</h2>
+            <div id="types-cards-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+            <div id="types-formats-panel" class="hidden ui-card rounded-3xl p-5 shadow-sm">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-sm font-extrabold">Formats &amp; Extensions</h3>
+                    <button type="button" onclick="toggleFormatsPanel(false)" class="ui-pill hover:bg-[var(--bg-hover)] w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold opacity-75 hover:opacity-100 transition cursor-pointer">✕</button>
+                </div>
+                <div id="types-ext-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3"></div>
+            </div>
+        </section>
+
+        <!-- Compteurs rapides -->
+        <section class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+            <button type="button" onclick="switchTab('gallery')" class="ui-card hover:bg-[var(--bg-hover)] rounded-3xl p-4 text-left shadow-sm transition cursor-pointer space-y-1">
+                <div class="text-[11px] font-bold opacity-60 uppercase tracking-wider">Indexés</div>
+                <div id="stats-kpi-indexed" class="text-2xl font-extrabold tabular-nums">0</div>
+                <div id="stats-kpi-gb" class="text-[11px] font-semibold opacity-70">0,00 Go</div>
+            </button>
+            <button type="button" onclick="switchTab('favorites')" class="ui-card hover:bg-[var(--bg-hover)] rounded-3xl p-4 text-left shadow-sm transition cursor-pointer space-y-1">
+                <div class="text-[11px] font-bold opacity-60 uppercase tracking-wider">Favoris</div>
+                <div id="stats-kpi-favorites" class="text-2xl font-extrabold tabular-nums">0</div>
+                <div class="text-[11px] font-semibold opacity-70">Ouvrir les favoris →</div>
+            </button>
+            <button type="button" onclick="switchTab('faces')" class="ui-card hover:bg-[var(--bg-hover)] rounded-3xl p-4 text-left shadow-sm transition cursor-pointer space-y-1">
+                <div class="text-[11px] font-bold opacity-60 uppercase tracking-wider">Personnes</div>
+                <div id="stats-kpi-persons" class="text-2xl font-extrabold tabular-nums">0</div>
+                <div class="text-[11px] font-semibold opacity-70">Visages regroupés</div>
+            </button>
+            <button type="button" onclick="switchTab('trash')" class="ui-card hover:bg-[var(--bg-hover)] rounded-3xl p-4 text-left shadow-sm transition cursor-pointer space-y-1">
+                <div class="text-[11px] font-bold opacity-60 uppercase tracking-wider">Corbeille</div>
+                <div id="stats-kpi-trash" class="text-2xl font-extrabold tabular-nums">0</div>
+                <div class="text-[11px] font-semibold opacity-70">Médias supprimés</div>
+            </button>
+        </section>
+
+        <!-- Chronologie par Années / Mois / Semaines / Jours -->
+        <section id="stats-temporal-section" class="ui-card rounded-3xl p-5 space-y-4 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h2 class="text-sm font-extrabold">Activité par période</h2>
+                    <div class="ui-pill rounded-full p-0.5 flex items-center gap-0.5 text-[11px] font-extrabold">
+                        <button id="stats-gran-years" type="button" onclick="setStatsGranularity('years')" class="nav-item-active px-3 py-1 rounded-full transition cursor-pointer">Années</button>
+                        <button id="stats-gran-months" type="button" onclick="setStatsGranularity('months')" class="px-3 py-1 rounded-full opacity-75 hover:opacity-100 transition cursor-pointer">Mois</button>
+                        <button id="stats-gran-weeks" type="button" onclick="setStatsGranularity('weeks')" class="px-3 py-1 rounded-full opacity-75 hover:opacity-100 transition cursor-pointer">Semaines</button>
+                        <button id="stats-gran-days" type="button" onclick="setStatsGranularity('days')" class="px-3 py-1 rounded-full opacity-75 hover:opacity-100 transition cursor-pointer">Jours</button>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="ui-pill rounded-full p-0.5 flex items-center gap-0.5 text-[10px] font-extrabold">
+                        <button id="stats-order-recent" type="button" onclick="setStatsOrderMode('recent')" class="nav-item-active px-2.5 py-1 rounded-full transition cursor-pointer">Récents</button>
+                        <button id="stats-order-top" type="button" onclick="setStatsOrderMode('top')" class="px-2.5 py-1 rounded-full opacity-75 hover:opacity-100 transition cursor-pointer">Records</button>
+                    </div>
+                    <div class="ui-pill rounded-full p-0.5 flex items-center gap-0.5 text-[10px] font-extrabold">
+                        <button id="stats-metric-count" type="button" onclick="setStatsMetricMode('count')" class="nav-item-active px-2.5 py-1 rounded-full transition cursor-pointer">Médias</button>
+                        <button id="stats-metric-bytes" type="button" onclick="setStatsMetricMode('bytes')" class="px-2.5 py-1 rounded-full opacity-75 hover:opacity-100 transition cursor-pointer">Taille</button>
+                    </div>
+                </div>
+            </div>
+            <div id="stats-period-chart" class="h-36 flex items-end gap-1.5 pt-4 px-1 overflow-x-auto no-scrollbar"></div>
+            <div id="stats-period-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1"></div>
+        </section>
+
+        <!-- Habitudes de prise de vue : Jour de semaine, Saison, Heures -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="ui-card rounded-3xl p-5 space-y-3 shadow-sm">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-extrabold">Jours de la semaine</h2>
+                    <span id="stats-weekday-peak" class="ui-pill px-2.5 py-0.5 rounded-full text-[10px] font-extrabold opacity-80"></span>
+                </div>
+                <div id="stats-weekday-chart" class="space-y-2"></div>
+            </div>
+            <div class="ui-card rounded-3xl p-5 space-y-3 shadow-sm">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-extrabold">Saisonnalité (Mois)</h2>
+                    <span id="stats-season-peak" class="ui-pill px-2.5 py-0.5 rounded-full text-[10px] font-extrabold opacity-80"></span>
+                </div>
+                <div id="stats-season-chart" class="h-36 flex items-end gap-1.5 pt-4"></div>
+            </div>
+            <div class="ui-card rounded-3xl p-5 space-y-3 shadow-sm">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-extrabold">Heures de prise de vue</h2>
+                    <span id="stats-hour-peak" class="ui-pill px-2.5 py-0.5 rounded-full text-[10px] font-extrabold opacity-80"></span>
+                </div>
+                <div id="stats-hour-chart" class="h-36 flex items-end gap-0.5 pt-4"></div>
+            </div>
+        </section>
+
+        <!-- Organisation, Technique & Top Albums -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="ui-card rounded-3xl p-5 space-y-3 shadow-sm">
+                <h2 class="text-sm font-extrabold">Métadonnées &amp; Classement</h2>
+                <div id="stats-meta-card" class="space-y-2.5 text-xs"></div>
+            </div>
+            <div class="ui-card rounded-3xl p-5 space-y-3 shadow-sm">
+                <h2 class="text-sm font-extrabold">Résolutions &amp; Vidéos</h2>
+                <div id="stats-tech-card" class="space-y-2.5 text-xs"></div>
+            </div>
+            <div class="ui-card rounded-3xl p-5 space-y-3 shadow-sm">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-extrabold">Principaux albums</h2>
+                    <button type="button" onclick="switchTab('albums')" class="ui-pill hover:bg-[var(--bg-hover)] px-2.5 py-0.5 rounded-full text-[10px] font-extrabold transition cursor-pointer">Tous →</button>
+                </div>
+                <div id="stats-top-albums-card" class="space-y-2 text-xs"></div>
+            </div>
+        </section>
+
+        <!-- Répartition & Couverture d'analyse -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="ui-card rounded-3xl p-5 space-y-4 shadow-sm">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-extrabold">Répartition par type &amp; stockage</h2>
+                    <span id="stats-type-total" class="ui-pill px-3 py-1 rounded-full text-[11px] font-extrabold opacity-80">0 Go</span>
+                </div>
+                <div id="stats-type-bar" class="h-2.5 w-full rounded-full overflow-hidden ui-pill flex gap-0.5"></div>
+                <div id="stats-type-breakdown" class="space-y-2.5"></div>
+            </div>
+            <div class="ui-card rounded-3xl p-5 space-y-4 shadow-sm">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-extrabold">Couverture IA &amp; Santé</h2>
+                    <button type="button" onclick="switchTab('tools')" class="ui-pill hover:bg-[var(--bg-hover)] px-3 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer">Outils →</button>
+                </div>
+                <div id="stats-coverage-list" class="space-y-3"></div>
+            </div>
+        </section>
+    </div>
+
+    <!-- ==================== VUE 6 : OUTILS ==================== -->

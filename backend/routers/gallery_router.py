@@ -2220,6 +2220,10 @@ def api_categories_analyze(db_path: Path | None = None):
     return {"status": "ok", "assigned": assigned}
 
 
+_GALLERY_COUNT_CACHE: dict[tuple, tuple[int, float]] = {}
+_GALLERY_COUNT_LOCK = threading.Lock()
+
+
 @router.get("/api/gallery/items")
 def api_gallery_items(
     year: str = "", month: str = "", album: str = "",
@@ -2236,7 +2240,6 @@ def api_gallery_items(
     try:
         if "ANIMATED" in str(media_type or "").upper():
             _ensure_animated_flags(conn)
-        conn.create_function("BASENAME", 1, lambda p: Path(p).name.lower() if p else "")
         cur = conn.cursor()
         offset = skip_to if skip_to >= 0 else (page - 1) * limit
         where_sql, params = _build_gallery_where(
@@ -2257,7 +2260,16 @@ def api_gallery_items(
             join_custom_params.append((album or "").strip())
             order_sql = f"COALESCE(ai_cust.sort_index, 999999999) {direction}, pf.timestamp DESC"
         elif sort_by == "name":
-            order_sql = f"BASENAME(pf.dest_path) {direction}, LOWER(pf.dest_path) {direction}"
+            missing_fn = cur.execute(
+                "SELECT rowid, dest_path FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND dest_path IS NOT NULL AND (file_name IS NULL OR file_name = '')"
+            ).fetchall()
+            if missing_fn:
+                cur.executemany(
+                    "UPDATE processed_files SET file_name = ? WHERE rowid = ?",
+                    [(Path(r["dest_path"]).name.lower(), r["rowid"]) for r in missing_fn],
+                )
+                conn.commit()
+            order_sql = f"pf.file_name {direction}, LOWER(pf.dest_path) {direction}"
         elif sort_by == "modified":
             order_sql = f"COALESCE(pf.modified_at, CAST(strftime('%s', pf.processed_at) AS INTEGER), pf.timestamp, 0) {direction}, pf.rowid {direction}"
         elif sort_by == "added":
@@ -2265,8 +2277,22 @@ def api_gallery_items(
         else:
             order_sql = f"pf.timestamp {direction}"
 
-        cur.execute(f"SELECT COUNT(*) FROM processed_files pf WHERE {where_sql}", params)
-        total = cur.fetchone()[0]
+        db_p, _ = get_active_db_and_dest()
+        count_key = (str(db_p), where_sql, tuple(params))
+        now_ts = time.monotonic()
+        total = None
+        if page > 1 and skip_to < 0:
+            with _GALLERY_COUNT_LOCK:
+                cached = _GALLERY_COUNT_CACHE.get(count_key)
+                if cached and (now_ts - cached[1]) < 15.0:
+                    total = cached[0]
+        if total is None:
+            cur.execute(f"SELECT COUNT(*) FROM processed_files pf WHERE {where_sql}", params)
+            total = cur.fetchone()[0]
+            with _GALLERY_COUNT_LOCK:
+                if len(_GALLERY_COUNT_CACHE) >= 128:
+                    _GALLERY_COUNT_CACHE.clear()
+                _GALLERY_COUNT_CACHE[count_key] = (total, now_ts)
 
         cur.execute(f"""
             SELECT pf.source_path, pf.dest_path, pf.timestamp, pf.processed_at,

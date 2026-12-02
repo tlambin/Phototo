@@ -1273,7 +1273,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertIn("#gallery-timeline-wrapper:hover #gallery-timeline-box", theme_css_tl)
         self.assertIn("body.has-gallery-timeline #main-scroll-container", theme_css_tl)
         self.assertIn("body.has-gallery-timeline #tab-gallery", theme_css_tl)
-        self.assertIn("padding-right: 20px;", theme_css_tl)
+        self.assertIn("padding-right: 44px;", theme_css_tl)
         self.assertIn("scrollbar-width: none;", theme_css_tl)
         self.assertIn(".tl-gp-year", theme_css_tl)
         self.assertIn(".tl-gp-dot", theme_css_tl)
@@ -1308,8 +1308,8 @@ class TestApiRoutes(unittest.TestCase):
             'id="faces-sort-arrow"',
             "toggleFacesSortOrder()",
             'id="faces-group-by"',
-            'id="faces-filter-btn"',
-            'id="faces-filter-popover"',
+            'id="faces-sort-filter-btn"',
+            'id="faces-sort-filter-drawer"',
             'id="faces-content-filter"',
             'id="faces-layout-btn-GRID"',
             'id="faces-layout-btn-LIST"',
@@ -1324,8 +1324,8 @@ class TestApiRoutes(unittest.TestCase):
             'id="places-options-drawer"',
             'id="places-sort-by"',
             'id="places-group-by"',
-            'id="places-filter-btn"',
-            'id="places-filter-popover"',
+            'id="places-sort-filter-btn"',
+            'id="places-sort-filter-drawer"',
             'id="places-content-filter"',
             'id="places-layout-btn-GRID"',
             'id="places-layout-btn-LIST"',
@@ -1393,8 +1393,8 @@ class TestApiRoutes(unittest.TestCase):
         self.assertIn("function saveMediaTabState(", gallery_js_fp)
         self.assertIn("function restoreMediaTabState(", gallery_js_fp)
         self.assertIn("function openLightboxVideoExternal(", gallery_js_fp)
-        self.assertIn("border-radius: 28px 0 0 28px;", theme_css_tl)
-        self.assertIn("rounded-l-[28px] rounded-r-none", html)
+        self.assertIn("border-radius: 9999px 0 0 9999px;", theme_css_tl)
+        self.assertIn('id="main-scroll-container"', html)
         self.assertIn("_renderPagedMediaBatchGrid('place-single-grid', sortedItems)", ai_views_js)
         self.assertIn("place_single:", groups_js_fp)
         self.assertIn(".sticky-options-header.is-stuck #places-filter-popover", theme_css_tl)
@@ -1469,7 +1469,7 @@ class TestApiRoutes(unittest.TestCase):
             "accent-btn-default", "accent-btn-slate", "accent-btn-midnight", "accent-btn-blue",
             "accent-btn-custom", "accent-custom-picker",
             "settings-appearance-advanced",
-            "fav-accent-btn-on", "radius-btn-square", "gap-btn-tight", "motion-btn-off",
+            "fav-accent-btn-on", "radius-btn-square", "video-dur-btn-hover", "video-dur-btn-always", "motion-btn-off",
         ):
             self.assertIn(token, html)
         for removed in ("theme-btn-oled", "accent-btn-sepia", "accent-btn-red", "accent-btn-orange", "style-btn-flat"):
@@ -1498,7 +1498,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertIn(':is(html[data-theme="dark"], html[data-theme="oled"]):not([data-lightbox-style="classic"]):not([data-blur="off"]) #lightbox-modal', theme_css)
         self.assertIn('html[data-fav-accent="on"] .fav-badge-active', theme_css)
         self.assertIn('html[data-radius="square"]', theme_css)
-        self.assertIn('html[data-gap="tight"]', theme_css)
+        self.assertIn('[data-gap="tight"] .grid', theme_css)
         self.assertIn('html[data-motion="off"]', theme_css)
         self.assertIn("--sel-color: #10b981;", theme_css)
         for acc in ("blue", "slate", "midnight", "custom"):
@@ -3518,7 +3518,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertIn("· 12s", updated_entry["detail"])
 
         # 6. Arrêt / Redémarrage avec activité en cours : choix pause / stop / ignore + modale UI
-        views_html = (ROOT_DIR / "frontend" / "templates" / "components" / "views.html").read_text(encoding="utf-8")
+        views_html = main.templates.get_template("components/views.html").render()
         self.assertIn('id="power-activity-modal"', views_html)
         for tok in ("Mettre en pause", "Arrêter l'activité", "Ignorer l'activité"):
             self.assertIn(tok, views_html)

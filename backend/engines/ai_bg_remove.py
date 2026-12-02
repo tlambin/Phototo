@@ -3,6 +3,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PIL import Image
+from settings_manager import get_ort_providers as _get_ort_providers
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 BG_DIR = ROOT_DIR / "tools" / "ai_models" / "u2netp"
@@ -18,16 +19,6 @@ _INSTALL_STATE = {
     "installing": False,
     "error": None,
 }
-
-
-def _get_ort_providers() -> list[str]:
-    try:
-        import onnxruntime as ort
-        avail = ort.get_available_providers()
-        preferred = [p for p in ("CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider") if p in avail]
-        return preferred or avail
-    except Exception:
-        return ["CPUExecutionProvider"]
 
 
 def get_ai_bg_remove_status() -> dict:

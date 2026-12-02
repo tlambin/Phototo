@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta
 import json
+import os
 import re
+import threading
 import unicodedata
 import urllib.parse
 import urllib.request
@@ -222,7 +224,6 @@ def _search_photos_metadata(conn, query: str, limit: int = 60) -> list[dict]:
 def api_ocr_search(q: str = ""):
     conn = get_db()
     try:
-        conn.create_function("BASENAME", 1, lambda p: Path(p).name.lower() if p else "")
         cur = conn.cursor()
         if not q.strip():
             cur.execute("""
@@ -260,10 +261,14 @@ def api_semantic_search(q: str = ""):
         conn.close()
 
     ai_results = []
+    ai_warning = None
     try:
         ai_results = search_photos_by_natural_text(db_p, q)
-    except Exception:
+    except Exception as exc:
+        import logging
+        logging.getLogger("phototo.semantic").warning("Erreur recherche sémantique CLIP : %s", exc)
         ai_results = []
+        ai_warning = str(exc)
 
     seen = set()
     merged = []
@@ -273,10 +278,71 @@ def api_semantic_search(q: str = ""):
             continue
         seen.add(key)
         merged.append(item)
-    return {"results": merged[:60]}
+    out = {"results": merged[:60]}
+    if ai_warning:
+        out["ai_warning"] = ai_warning
+    return out
+
+
+_MAP_POINTS_CACHE_LOCK = threading.Lock()
+_MAP_POINTS_CACHE: dict[tuple, dict] = {}
+_MAP_POINTS_JSON_CACHE: dict[tuple, bytes] = {}
+_EMPTY_GEO_META = {
+    "city": "",
+    "region": "",
+    "country": "",
+    "is_foreign": False,
+    "place_subtitle": "",
+    "place_label": "",
+    "city_key": "",
+}
+
+
+def _map_db_file_sig(db_path: Path) -> tuple[str, tuple]:
+    norm = os.path.normcase(os.path.abspath(str(db_path)))
+    sigs: list[tuple[int, int]] = []
+    for cand in (db_path, Path(f"{db_path}-wal")):
+        try:
+            st = cand.stat()
+            if cand.name.endswith("-wal") and st.st_size == 0:
+                sigs.append((0, 0))
+            else:
+                sigs.append((int(st.st_mtime_ns), int(st.st_size)))
+        except OSError:
+            sigs.append((0, 0))
+    return norm, tuple(sigs)
 
 
 @router.get("/api/map/points")
+def api_map_points_http(
+    min_lat: float | None = None,
+    max_lat: float | None = None,
+    min_lon: float | None = None,
+    max_lon: float | None = None,
+    limit: int = 50000,
+):
+    safe_limit = max(1, min(100000, int(limit or 50000)))
+    map_online_now = is_online_map_enabled()
+    try:
+        home_country = str(load_settings().get("home_country", "France") or "").strip()
+    except Exception:
+        home_country = "France"
+    db_p, _ = get_active_db_and_dest()
+    db_norm, file_sigs = _map_db_file_sig(db_p)
+    cache_key = (db_norm, file_sigs, min_lat, max_lat, min_lon, max_lon, safe_limit, home_country, map_online_now)
+    with _MAP_POINTS_CACHE_LOCK:
+        cached_bytes = _MAP_POINTS_JSON_CACHE.get(cache_key)
+    if cached_bytes is not None:
+        return Response(content=cached_bytes, media_type="application/json")
+    res = api_map_points(min_lat=min_lat, max_lat=max_lat, min_lon=min_lon, max_lon=max_lon, limit=limit)
+    payload_bytes = json.dumps(res, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    with _MAP_POINTS_CACHE_LOCK:
+        if len(_MAP_POINTS_JSON_CACHE) >= 8:
+            _MAP_POINTS_JSON_CACHE.clear()
+        _MAP_POINTS_JSON_CACHE[cache_key] = payload_bytes
+    return Response(content=payload_bytes, media_type="application/json")
+
+
 def api_map_points(
     min_lat: float | None = None,
     max_lat: float | None = None,
@@ -285,9 +351,24 @@ def api_map_points(
     limit: int = 50000,
 ):
     safe_limit = max(1, min(100000, int(limit or 50000)))
+    map_online_now = is_online_map_enabled()
+    try:
+        home_country = str(load_settings().get("home_country", "France") or "").strip()
+    except Exception:
+        home_country = "France"
+
+    db_p, _ = get_active_db_and_dest()
+    db_norm, file_sigs = _map_db_file_sig(db_p)
+    cache_key = (db_norm, file_sigs, min_lat, max_lat, min_lon, max_lon, safe_limit, home_country, map_online_now)
+    with _MAP_POINTS_CACHE_LOCK:
+        cached_res = _MAP_POINTS_CACHE.get(cache_key)
+        if cached_res is not None:
+            return cached_res
+
     conn = get_db()
-    geo_map = {}
+    geo_map: dict[tuple[float, float], dict] = {}
     total_geo = 0
+    raw_rows: list[tuple] = []
     try:
         cur = conn.cursor()
         where_sql = """
@@ -299,11 +380,14 @@ def api_map_points(
             where_sql += " AND latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?"
             params.extend([float(min_lat), float(max_lat), float(min_lon), float(max_lon)])
         total_geo = int(cur.execute(f"SELECT COUNT(*) FROM processed_files WHERE {where_sql}", params).fetchone()[0] or 0)
-        cur.execute(
+
+        conn.row_factory = None
+        raw_cur = conn.cursor()
+        raw_cur.execute(
             f"""
-            SELECT source_path, dest_path, timestamp, modified_at, modified_at AS modified_ts,
+            SELECT source_path, dest_path, timestamp, modified_at,
                    file_size, width, height, duration_sec,
-                   latitude, longitude, album_name, is_favorite, rowid AS added_id
+                   latitude, longitude, album_name, is_favorite, rowid
             FROM processed_files
             WHERE {where_sql}
             ORDER BY COALESCE(timestamp, 0) DESC
@@ -311,66 +395,70 @@ def api_map_points(
             """,
             [*params, safe_limit],
         )
-        points = [dict(r) for r in cur.fetchall()]
+        raw_rows = raw_cur.fetchall()
 
-        map_online_now = is_online_map_enabled()
+        home_cmp = _normalize_country_cmp(home_country)
         try:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(geocode_cache)").fetchall()}
-            sel_region = "region" if "region" in cols else "'' AS region"
-            sel_source = "source" if "source" in cols else "'nominatim' AS source"
-            for gr in conn.execute(
+            sel_region = "region" if "region" in cols else "''"
+            sel_source = "source" if "source" in cols else "'nominatim'"
+            for gr in raw_cur.execute(
                 f"SELECT lat_key, lon_key, city, {sel_region}, country, display_label, {sel_source} FROM geocode_cache"
             ).fetchall():
-                row_source = (gr["source"] or "nominatim").strip().lower()
+                row_source = (gr[6] or "nominatim").strip().lower()
                 if map_online_now and row_source == "offline":
                     continue
-                if gr["city"] or gr["display_label"]:
-                    geo_map[(round(float(gr["lat_key"]), 2), round(float(gr["lon_key"]), 2))] = {
-                        "city": (gr["city"] or "").strip(),
-                        "region": (gr["region"] or "").strip(),
-                        "country": (gr["country"] or "").strip(),
-                        "display_label": (gr["display_label"] or gr["city"] or "").strip(),
+                city = (gr[2] or "").strip()
+                disp = (gr[5] or city).strip()
+                if city or disp:
+                    region = (gr[3] or "").strip()
+                    country = (gr[4] or "").strip()
+                    is_foreign = bool(country and home_cmp and _normalize_country_cmp(country) != home_cmp)
+                    foreign_parts = [p for p in (region, country) if p and p.lower() != city.lower()]
+                    geo_map[(round(float(gr[0]), 2), round(float(gr[1]), 2))] = {
+                        "city": city,
+                        "region": region,
+                        "country": country,
+                        "is_foreign": is_foreign,
+                        "place_subtitle": ", ".join(foreign_parts) if is_foreign else "",
+                        "place_label": disp or city,
+                        "city_key": f"{_normalize_country_cmp(city)}|{_normalize_country_cmp(country)}" if city else "",
                     }
         except Exception:
             geo_map = {}
     finally:
         conn.close()
 
-    try:
-        home_country = str(load_settings().get("home_country", "France") or "").strip()
-    except Exception:
-        home_country = "France"
-    home_cmp = _normalize_country_cmp(home_country)
+    points = []
+    for (src, dst, ts, mod_at, fsize, w, h, dur, lat, lon, alb, fav, rid) in raw_rows:
+        lk = round(float(lat), 2)
+        lo = round(float(lon), 2)
+        meta = geo_map.get((lk, lo)) or _EMPTY_GEO_META
+        points.append({
+            "source_path": src,
+            "dest_path": dst,
+            "timestamp": ts,
+            "modified_at": mod_at,
+            "modified_ts": mod_at,
+            "file_size": fsize,
+            "width": w,
+            "height": h,
+            "duration_sec": dur,
+            "latitude": lat,
+            "longitude": lon,
+            "album_name": alb,
+            "is_favorite": fav,
+            "added_id": rid,
+            "coord_key": f"{lk:.2f}, {lo:.2f}",
+            **meta,
+        })
 
-    for pt in points:
-        lk = round(float(pt["latitude"]), 2)
-        lo = round(float(pt["longitude"]), 2)
-        pt["coord_key"] = f"{lk:.2f}, {lo:.2f}"
-        cached = geo_map.get((lk, lo))
-        if cached:
-            city = cached["city"]
-            region = cached["region"]
-            country = cached["country"]
-            is_foreign = bool(country and home_cmp and _normalize_country_cmp(country) != home_cmp)
-            foreign_parts = [p for p in (region, country) if p and p.lower() != (city or "").lower()]
-            place_subtitle = ", ".join(foreign_parts) if is_foreign else ""
-            pt["city"] = city
-            pt["region"] = region
-            pt["country"] = country
-            pt["is_foreign"] = is_foreign
-            pt["place_subtitle"] = place_subtitle
-            pt["place_label"] = cached["display_label"] or city
-            pt["city_key"] = f"{_normalize_country_cmp(city)}|{_normalize_country_cmp(country)}" if city else ""
-        else:
-            pt["city"] = ""
-            pt["region"] = ""
-            pt["country"] = ""
-            pt["is_foreign"] = False
-            pt["place_subtitle"] = ""
-            pt["place_label"] = ""
-            pt["city_key"] = ""
-
-    return {"points": points, "count": len(points), "total_geotagged": total_geo, "truncated": total_geo > len(points)}
+    result = {"points": points, "count": len(points), "total_geotagged": total_geo, "truncated": total_geo > len(points)}
+    with _MAP_POINTS_CACHE_LOCK:
+        if len(_MAP_POINTS_CACHE) >= 8:
+            _MAP_POINTS_CACHE.clear()
+        _MAP_POINTS_CACHE[cache_key] = result
+    return result
 
 
 def _normalize_country_cmp(name: str) -> str:

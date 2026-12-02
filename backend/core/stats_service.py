@@ -41,10 +41,13 @@ def _quick_db_file_sig(conn: sqlite3.Connection) -> tuple[str, str, tuple]:
     cache_id = os.path.normcase(os.path.abspath(db_file)) if db_file else ":memory:"
     file_sigs: list[tuple[int, int]] = []
     if db_file and db_file != ":memory:":
-        for cand in (Path(db_file), Path(f"{db_file}-wal"), Path(f"{db_file}-shm")):
+        for cand in (Path(db_file), Path(f"{db_file}-wal")):
             try:
                 st = cand.stat()
-                file_sigs.append((int(st.st_mtime_ns), int(st.st_size)))
+                if cand.name.endswith("-wal") and st.st_size == 0:
+                    file_sigs.append((0, 0))
+                else:
+                    file_sigs.append((int(st.st_mtime_ns), int(st.st_size)))
             except OSError:
                 file_sigs.append((0, 0))
     return db_file, cache_id, tuple(file_sigs)
@@ -63,7 +66,10 @@ def _compute_stats_signature(conn: sqlite3.Connection) -> tuple[str, tuple]:
         for cand in (Path(db_file), Path(f"{db_file}-wal")):
             try:
                 st = cand.stat()
-                file_sigs.append((int(st.st_mtime_ns), int(st.st_size)))
+                if cand.name.endswith("-wal") and st.st_size == 0:
+                    file_sigs.append((0, 0))
+                else:
+                    file_sigs.append((int(st.st_mtime_ns), int(st.st_size)))
             except OSError:
                 file_sigs.append((0, 0))
 
@@ -438,8 +444,13 @@ def compute_detailed_library_stats(conn: sqlite3.Connection) -> dict:
             "largest_file": largest,
         },
     }
-    with _STATS_CACHE_LOCK:
-        if len(_DETAILED_STATS_CACHE) >= _STATS_CACHE_MAX_ENTRIES and cache_id not in _DETAILED_STATS_CACHE:
-            _DETAILED_STATS_CACHE.pop(next(iter(_DETAILED_STATS_CACHE)), None)
-        _DETAILED_STATS_CACHE[cache_id] = (sig, res_payload)
+    if db_file and db_file != ":memory:":
+        with _STATS_CACHE_LOCK:
+            if len(_DETAILED_STATS_CACHE) >= _STATS_CACHE_MAX_ENTRIES and cache_id not in _DETAILED_STATS_CACHE:
+                _DETAILED_STATS_CACHE.pop(next(iter(_DETAILED_STATS_CACHE)), None)
+            _DETAILED_STATS_CACHE[cache_id] = (sig, res_payload)
+            if clean_conn:
+                if len(_DETAILED_FILE_SIG_CACHE) >= _STATS_CACHE_MAX_ENTRIES and cache_id not in _DETAILED_FILE_SIG_CACHE:
+                    _DETAILED_FILE_SIG_CACHE.pop(next(iter(_DETAILED_FILE_SIG_CACHE)), None)
+                _DETAILED_FILE_SIG_CACHE[cache_id] = (file_sigs, copy.deepcopy(res_payload))
     return copy.deepcopy(res_payload)

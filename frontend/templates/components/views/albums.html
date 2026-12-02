@@ -1,0 +1,344 @@
+    <div id="tab-albums" class="hidden pr-3.5">
+        <div id="albums-overview-panel" class="space-y-5">
+            <div id="albums-sticky-header" class="sticky-view-header sticky-options-header space-y-3">
+              <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
+                <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
+                    <h1 class="text-4xl font-extrabold tracking-tight leading-none">Albums</h1>
+                    <span id="alb-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85"></span>
+                    <span id="alb-active-filter-badge" class="hidden ui-card px-3.5 py-1.5 rounded-full text-xs font-extrabold leading-none translate-y-[1px] items-center gap-2 pointer-events-auto">
+                        <span id="alb-active-filter-text"></span>
+                        <button type="button" onclick="resetAllAlbumFilters()" class="hover:text-rose-500 font-bold cursor-pointer">✕</button>
+                    </span>
+                </div>
+                <div class="sticky-header-actions ml-auto flex items-center gap-2.5">
+                    <button id="alb-new-btn" onclick="promptCreateNewAlbum()" class="sticky-hide-on-stuck plum-btn px-5 py-2.5 rounded-full text-xs font-extrabold shadow-md flex items-center gap-2 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                        <span>Nouveau</span>
+                    </button>
+                    <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                        <button id="alb-sort-filter-btn" type="button" onclick="togglePageSortFilterBar('alb')" title="Trier, grouper et filtrer"
+                                class="page-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                            <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                                <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                            </svg>
+                            <span id="alb-filter-count" class="hidden absolute -top-0.5 -right-0.5 plum-btn px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
+                        </button>
+                        <button id="alb-options-btn" type="button" onclick="toggleAlbumsOptionsBar()" title="Options d'affichage"
+                                class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                            <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                                <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                                <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+              </div>
+
+              <!-- MENU 1 ALBUMS : TRI, GROUPEMENT & FILTRES -->
+              <div id="alb-sort-filter-drawer" class="hidden sticky-options-drawer page-sf-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3 text-xs pointer-events-auto">
+                  <div class="space-y-2">
+                      <input type="hidden" id="alb-group-by" value="NONE"/>
+                      <div id="alb-group-by-pills" class="ui-pill rounded-full p-0.5 flex items-center gap-0.5 w-full">
+                          <button type="button" data-group-val="DAY" onclick="setSegmentedGroupBy('alb-group-by','DAY',onAlbumControlsChanged)"
+                                  class="flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Jour</button>
+                          <button type="button" data-group-val="WEEK" onclick="setSegmentedGroupBy('alb-group-by','WEEK',onAlbumControlsChanged)"
+                                  class="flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Semaine</button>
+                          <button type="button" data-group-val="MONTH" onclick="setSegmentedGroupBy('alb-group-by','MONTH',onAlbumControlsChanged)"
+                                  class="flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Mois</button>
+                          <button type="button" data-group-val="YEAR" onclick="setSegmentedGroupBy('alb-group-by','YEAR',onAlbumControlsChanged)"
+                                  class="flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Année</button>
+                          <button type="button" data-group-val="NONE" onclick="setSegmentedGroupBy('alb-group-by','NONE',onAlbumControlsChanged)"
+                                  class="nav-item-active flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center transition cursor-pointer whitespace-nowrap">Aucun</button>
+                      </div>
+                      <div class="ui-pill rounded-full p-0.5 flex items-center gap-1 w-full">
+                          <span class="text-[10px] font-bold opacity-55 pl-3 shrink-0">Trier</span>
+                          <div class="relative flex-1 min-w-0">
+                              <select id="alb-sort-by" onchange="onAlbumControlsChanged()"
+                                      style="-webkit-appearance:none;appearance:none;"
+                                      class="w-full h-7 rounded-full pl-2 pr-7 bg-transparent text-xs font-bold outline-none cursor-pointer">
+                                  <option value="date">Date</option>
+                                  <option value="name">Nom</option>
+                                  <option value="modified">Modification</option>
+                                  <option value="custom">Ordre personnalisé</option>
+                              </select>
+                              <svg class="w-3.5 h-3.5 opacity-60 pointer-events-none" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                          </div>
+                          <input type="hidden" id="alb-sort-order" value="desc"/>
+                          <button type="button" id="alb-sort-dir-btn" onclick="toggleAlbumSortOrder()"
+                                  title="Ordre décroissant (cliquer pour inverser)"
+                                  class="w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0">
+                              <svg id="alb-sort-arrow" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                  <line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>
+                              </svg>
+                          </button>
+                      </div>
+                  </div>
+                  <div class="pt-2.5 border-t border-[var(--border-subtle)] space-y-2.5">
+                      <div class="flex items-center justify-between px-1">
+                          <span class="text-[11px] font-bold opacity-60">Filtrer par</span>
+                          <button type="button" onclick="resetAllAlbumFilters()" class="text-[10px] font-extrabold opacity-75 hover:opacity-100 hover:text-rose-500 transition cursor-pointer">
+                              Tout retirer
+                          </button>
+                      </div>
+                      <div id="alb-active-filter-chips" class="hidden flex flex-wrap gap-1.5"></div>
+                      <div class="grid grid-cols-2 gap-2">
+                          <div class="relative">
+                              <select id="alb-year" onchange="toggleAlbumMultiFilterValue('year', this)"
+                                      style="-webkit-appearance:none;appearance:none;"
+                                      class="ui-pill w-full h-8 rounded-full pl-3 pr-7 text-[11px] font-bold outline-none cursor-pointer hover:bg-[var(--bg-hover)] transition">
+                                  <option value="">Années</option>
+                              </select>
+                              <svg class="w-3 h-3 opacity-60 pointer-events-none" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                          </div>
+                          <div class="relative">
+                              <select id="alb-month" onchange="toggleAlbumMultiFilterValue('month', this)"
+                                      style="-webkit-appearance:none;appearance:none;"
+                                      class="ui-pill w-full h-8 rounded-full pl-3 pr-7 text-[11px] font-bold outline-none cursor-pointer hover:bg-[var(--bg-hover)] transition">
+                                  <option value="">Mois</option>
+                                  <option value="01">Janvier</option><option value="02">Février</option>
+                                  <option value="03">Mars</option><option value="04">Avril</option>
+                                  <option value="05">Mai</option><option value="06">Juin</option>
+                                  <option value="07">Juillet</option><option value="08">Août</option>
+                                  <option value="09">Septembre</option><option value="10">Octobre</option>
+                                  <option value="11">Novembre</option><option value="12">Décembre</option>
+                              </select>
+                              <svg class="w-3 h-3 opacity-60 pointer-events-none" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                          </div>
+                          <div class="relative col-span-2">
+                              <select id="alb-content-filter" onchange="toggleAlbumMultiFilterValue('content', this)"
+                                      style="-webkit-appearance:none;appearance:none;"
+                                      class="ui-pill w-full h-8 rounded-full pl-3 pr-7 text-[11px] font-bold outline-none cursor-pointer hover:bg-[var(--bg-hover)] transition">
+                                  <option value="">Contenu (tous les albums)</option>
+                                  <option value="WITH_SUBS">Avec sous-albums</option>
+                                  <option value="NON_EMPTY">Non vides</option>
+                                  <option value="EMPTY">Vides</option>
+                              </select>
+                              <svg class="w-3 h-3 opacity-60 pointer-events-none" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                          </div>
+                      </div>
+                      <div class="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                          <div class="flex items-center justify-between px-1">
+                              <span class="text-[11px] font-bold opacity-60">Périodes</span>
+                              <button type="button" onclick="addAlbumPeriodFromInputs()" title="Ajouter cette période pour en saisir une autre"
+                                      class="ui-pill hover:bg-[var(--bg-hover)] w-6 h-6 rounded-full flex items-center justify-center transition cursor-pointer">
+                                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                              </button>
+                          </div>
+                          <div class="grid grid-cols-2 gap-2">
+                              <label class="flex flex-col gap-0.5">
+                                  <span class="text-[10px] font-bold opacity-60 px-1">Du</span>
+                                  <input id="alb-date-from" type="date" onchange="onAlbumControlsChanged()"
+                                         class="ui-pill rounded-full px-2.5 py-1 text-[11px] font-bold outline-none cursor-pointer w-full"/>
+                              </label>
+                              <label class="flex flex-col gap-0.5">
+                                  <span class="text-[10px] font-bold opacity-60 px-1">Au</span>
+                                  <input id="alb-date-to" type="date" onchange="onAlbumControlsChanged()"
+                                         class="ui-pill rounded-full px-2.5 py-1 text-[11px] font-bold outline-none cursor-pointer w-full"/>
+                              </label>
+                          </div>
+                      </div>
+                  </div>
+              </div>
+
+              <!-- MENU 2 ALBUMS : OPTIONS D'AFFICHAGE -->
+              <div id="albums-options-drawer" class="hidden sticky-options-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3.5 text-xs pointer-events-auto">
+                  <div class="space-y-2.5">
+                      <div class="text-[11px] font-bold opacity-60 px-1">Disposition</div>
+                      <div class="flex items-center gap-1.5">
+                          <button id="alb-layout-btn-GRID" type="button" onclick="setAlbumLayout('GRID')"
+                                  class="flex-1 min-w-0 rounded-full px-2.5 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer nav-item-active">
+                              <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+                              <span>Grille</span>
+                          </button>
+                          <button id="alb-layout-btn-POSTER" type="button" onclick="setAlbumLayout('POSTER')"
+                                  class="flex-1 min-w-0 rounded-full px-2 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer ui-pill">
+                              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 14h6" stroke-linecap="round"/></svg>
+                              <span>Bannières</span>
+                          </button>
+                          <button id="alb-layout-btn-LIST" type="button" onclick="setAlbumLayout('LIST')"
+                                  class="flex-1 min-w-0 rounded-full px-2.5 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer ui-pill">
+                              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg>
+                              <span>Liste</span>
+                          </button>
+                      </div>
+                      <div id="alb-list-cols-wrap" class="hidden items-center justify-between gap-2 pt-0.5">
+                          <span class="text-[11px] font-bold opacity-60 px-1 shrink-0">Colonnes</span>
+                          <div class="ui-pill rounded-full p-0.5 flex items-center gap-0.5">
+                              <button type="button" data-list-col="1" onclick="setPageListCols('alb', 1)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">1</button>
+                              <button type="button" data-list-col="2" onclick="setPageListCols('alb', 2)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">2</button>
+                              <button type="button" data-list-col="3" onclick="setPageListCols('alb', 3)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">3</button>
+                              <button type="button" data-list-col="4" onclick="setPageListCols('alb', 4)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">4</button>
+                          </div>
+                      </div>
+                      <div class="flex items-center gap-2 px-0.5 pt-0.5">
+                          <span class="text-[10px] font-bold opacity-65 shrink-0">Compact</span>
+                          <input id="alb-density-slider" type="range" min="1" max="3" step="1" value="2"
+                                 oninput="setPageDensity('albums', this.value)" aria-label="Densité d'espacement"
+                                 class="phototo-size-slider gal-density-slider-sync w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                          <span class="text-[10px] font-bold opacity-65 shrink-0">Spacieux</span>
+                      </div>
+                  </div>
+                  <div class="space-y-1.5">
+                      <div class="text-[11px] font-bold opacity-60 px-1">Zoom</div>
+                      <div class="flex items-center gap-2 w-full">
+                          <button type="button" onclick="stepPageSlider('alb-size-slider', -1, setAlbumSize)" title="Réduire la taille"
+                                  class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">−</button>
+                          <input id="alb-size-slider" type="range" min="1" max="5" step="1" value="3"
+                                 oninput="setAlbumSize(this.value)" aria-label="Taille des albums"
+                                 class="phototo-size-slider w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                          <button type="button" onclick="stepPageSlider('alb-size-slider', 1, setAlbumSize)" title="Agrandir la taille"
+                                  class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">+</button>
+                      </div>
+                  </div>
+                  <div class="pt-2 border-t border-[var(--border-subtle)] grid grid-cols-2 gap-1.5">
+                      <button id="alb-create-group-btn" type="button" onclick="openCustomGroupModal('albums')"
+                              title="Créer un groupe d'albums"
+                              class="ui-pill rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold hover:bg-[var(--bg-hover)] transition cursor-pointer">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                          <span>Créer groupe</span>
+                      </button>
+                      <button id="alb-page-settings-btn" type="button" onclick="openPageSettingsModal('albums')"
+                              title="Réglages des albums"
+                              class="ui-pill rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold hover:bg-[var(--bg-hover)] transition cursor-pointer">
+                          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                          <span>Réglages</span>
+                      </button>
+                  </div>
+              </div>
+            </div>
+
+            <div id="albums-groups-bar" class="flex flex-wrap items-center gap-2"></div>
+
+            <div id="albums-reorder-banner" class="hidden ui-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+                <span class="text-xs font-extrabold">Glissez-déposez les albums ou utilisez ← / → pour définir votre ordre personnalisé.</span>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="saveAlbumsOverviewOrder()" class="plum-btn px-3.5 py-1 rounded-full text-xs font-extrabold cursor-pointer">Enregistrer</button>
+                    <button type="button" onclick="toggleAlbumsOverviewReorderMode(false)" class="ui-pill hover:bg-[var(--bg-hover)] px-3 py-1 rounded-full text-xs font-bold cursor-pointer">Annuler</button>
+                </div>
+            </div>
+
+            <div id="albums-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4"></div>
+        </div>
+
+        <div id="album-single-panel" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button id="album-single-back-btn" type="button" onclick="navigateBackFromSingleAlbum()" title="Retour aux albums" class="ui-card hover:bg-[var(--bg-hover)] px-4 py-2 rounded-full text-xs font-extrabold shadow-sm flex items-center gap-1.5 transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span id="album-single-back-label">Tous les albums</span>
+                    </button>
+                    <div id="album-breadcrumbs" class="ui-pill px-3.5 py-1.5 rounded-full flex flex-wrap items-center gap-1.5 text-xs font-bold opacity-80"></div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="alb-btn-add-media" onclick="addMediaToCurrentAlbumFromGallery()" title="Ajouter des médias depuis la galerie"
+                            class="ui-card hover:bg-[var(--bg-hover)] px-3.5 py-2 rounded-full text-xs font-extrabold shadow-sm flex items-center gap-1.5 transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 8v8M8 12h8"/></svg>
+                        <span>Ajouter</span>
+                    </button>
+                    <div id="alb-more-menu-wrapper" class="relative">
+                        <button id="alb-more-menu-btn" type="button" onclick="toggleAlbumMoreMenu(event)" title="Options et actions de l'album" aria-haspopup="true" aria-expanded="false"
+                                class="ui-card hover:bg-[var(--bg-hover)] w-9 h-9 rounded-full shadow-sm flex items-center justify-center transition cursor-pointer relative">
+                            <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                                <circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/>
+                            </svg>
+                            <span id="alb-auto-persons-badge" class="hidden plum-btn absolute -top-1 -right-1 px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
+                        </button>
+                        <div id="alb-more-popover" class="hidden absolute right-0 top-full mt-2 z-40 w-64 ui-card rounded-3xl p-2 shadow-2xl border border-[var(--border-col)] space-y-1">
+                            <div class="px-3 pt-1.5 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider opacity-50">Personnalisation</div>
+                            <button id="alb-btn-cover" type="button" onclick="closeAlbumMoreMenu(); openAlbumCoverModal()"
+                                    class="w-full hover:bg-[var(--bg-hover)] px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-2.5 text-left transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                                <span>Définir une couverture</span>
+                            </button>
+                            <button id="alb-btn-auto-persons" type="button" onclick="closeAlbumMoreMenu(); openAlbumAutoPersonsModal()"
+                                    class="w-full hover:bg-[var(--bg-hover)] px-3 py-2 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 text-left transition cursor-pointer">
+                                <span class="flex items-center gap-2.5">
+                                    <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>
+                                    <span>Ajout auto par personnes</span>
+                                </span>
+                                <span id="alb-auto-persons-menu-badge" class="hidden plum-btn px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
+                            </button>
+                            <div class="my-1 border-t border-[var(--border-subtle)]"></div>
+                            <div class="px-3 pt-1 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider opacity-50">Export &amp; partage</div>
+                            <button id="alb-btn-download" type="button" onclick="closeAlbumMoreMenu(); downloadCurrentAlbum()"
+                                    class="w-full hover:bg-[var(--bg-hover)] px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-2.5 text-left transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                <span>Tout télécharger (.zip)</span>
+                            </button>
+                            <button id="alb-btn-share" type="button" onclick="closeAlbumMoreMenu(); shareCurrentAlbum()"
+                                    class="w-full hover:bg-[var(--bg-hover)] px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-2.5 text-left transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                                <span>Partager l'album</span>
+                            </button>
+                            <div class="my-1 border-t border-[var(--border-subtle)]"></div>
+                            <div class="px-3 pt-1 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider opacity-50">Gestion</div>
+                            <button type="button" onclick="closeAlbumMoreMenu(); promptCreateSubalbumForCurrent()"
+                                    class="w-full hover:bg-[var(--bg-hover)] px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-2.5 text-left transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                                <span>Créer un album <span class="text-[10px] opacity-60 font-semibold">(sous-album)</span></span>
+                            </button>
+                            <button type="button" onclick="closeAlbumMoreMenu(); promptRenameCurrentAlbum()"
+                                    class="w-full hover:bg-[var(--bg-hover)] px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-2.5 text-left transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                                <span>Renommer l'album</span>
+                            </button>
+                            <button type="button" onclick="closeAlbumMoreMenu(); confirmDeleteCurrentAlbum()"
+                                    class="w-full hover:bg-rose-500/15 hover:text-rose-400 px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-2.5 text-left transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                                <span>Supprimer l'album</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div id="alb-media-reorder-banner" class="hidden ui-card rounded-full px-5 py-2.5 flex flex-wrap items-center justify-center gap-3 shadow-2xl border border-[var(--border-col)]"
+                 style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:60;max-width:calc(100vw - 2rem);background-color:var(--bg-card);backdrop-filter:blur(24px);">
+                <span class="text-xs font-extrabold">Réorganisez les médias (glisser-déposer, flèches ou clic sur le numéro)</span>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" onclick="saveSingleAlbumMediaOrder()" class="plum-btn px-4 py-1.5 rounded-full text-xs font-extrabold cursor-pointer">Enregistrer l'ordre</button>
+                    <button type="button" onclick="toggleSingleAlbumReorderMode(false)" class="ui-pill hover:bg-[var(--bg-hover)] px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer">Annuler</button>
+                </div>
+            </div>
+            <div id="album-single-sticky-header" class="sticky-view-header sticky-detail-header flex items-center justify-between gap-3">
+                <div class="sticky-detail-bar flex items-center gap-3 min-w-0">
+                    <button type="button" onclick="closeSingleAlbumView()" title="Retour aux albums" aria-label="Retour aux albums"
+                            class="sticky-detail-back ui-pill hover:bg-[var(--bg-hover)] w-8 h-8 rounded-full items-center justify-center shrink-0 transition cursor-pointer">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                    </button>
+                    <div class="sticky-detail-heading flex flex-wrap items-center gap-3 min-w-0">
+                        <h1 id="single-album-title" class="text-4xl font-extrabold tracking-tight leading-none"></h1>
+                        <span id="single-album-count" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85"></span>
+                    </div>
+                </div>
+                <div class="sticky-options-toggle ml-auto ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                    <button id="album-single-sort-filter-btn" type="button" onclick="toggleSortFilterBar()" title="Trier, grouper et filtrer"
+                            class="gal-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                        </svg>
+                        <span class="gal-sf-count-badge hidden absolute -top-0.5 -right-0.5 plum-btn px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
+                    </button>
+                    <button id="album-single-options-btn" type="button" onclick="toggleFilterBar()" title="Options d'affichage"
+                            class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                            <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            <div id="subalbums-section" class="hidden">
+                <div id="subalbums-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5"></div>
+            </div>
+            <div id="album-single-content-area" class="space-y-6"></div>
+
+            <!-- Sentinelle de Défilement Infini (Album) -->
+            <div id="album-scroll-sentinel" class="py-8 flex justify-center items-center">
+                <div id="album-loading-spinner" class="hidden text-xs font-extrabold opacity-60 animate-pulse">
+                    Chargement de la suite...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== VUE 3 : PERSONNES ==================== -->

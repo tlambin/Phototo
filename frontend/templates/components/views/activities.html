@@ -1,0 +1,450 @@
+    <div id="tab-activities" class="hidden max-w-5xl pb-12 space-y-5 pr-3.5">
+        <!-- HUB PRINCIPAL ACTIVITÉS -->
+        <div id="activities-hub-view" class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4 min-h-[44px] mb-1">
+                <h1 class="text-4xl font-extrabold tracking-tight leading-none">Activités</h1>
+                <div class="flex items-center gap-2">
+                    <button id="btn-refresh-activities" type="button" onclick="loadActivitiesHistory()" title="Actualiser l'état, les erreurs et l'historique"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                        <span>Actualiser</span>
+                    </button>
+                    <button id="btn-scan-activities" type="button" onclick="runTask('INGEST')" title="Analyser les dossiers sources pour détecter de nouveaux médias"
+                            class="ui-card hover:bg-[var(--bg-hover)] hover:text-sky-500 rounded-full px-4 py-1.5 text-xs font-bold flex items-center gap-2 shadow-sm transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <span>Analyser</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 1. Activité en cours (uniquement affichée si active/en pause) + Console complète au clic -->
+            <div id="activities-current-section" class="hidden space-y-3">
+                <div id="activities-current-card" class="ui-card rounded-3xl p-5 shadow-sm"></div>
+
+                <div id="activities-live-console-panel" class="hidden ui-card rounded-3xl p-5 shadow-sm space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-8 h-8 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                            </div>
+                            <div class="min-w-0">
+                                <h2 class="text-sm font-extrabold leading-tight">Console complète en direct</h2>
+                                <p class="text-[11px] opacity-60">Journal détaillé d'exécution du pipeline actif.</p>
+                            </div>
+                            <span id="act-console-count" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold shrink-0">0</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input id="act-console-filter" type="text" placeholder="Filtrer les logs..." oninput="onActivitiesConsoleFilterChanged()"
+                                   class="ui-pill rounded-full px-3 py-1 text-xs font-semibold outline-none w-44"/>
+                            <button type="button" onclick="copyActivitiesConsole()" class="ui-pill hover:bg-[var(--bg-hover)] rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">
+                                Copier
+                            </button>
+                            <button id="act-console-toggle-btn" type="button" onclick="toggleActivitiesLiveConsole(false)" class="ui-pill hover:bg-[var(--bg-hover)] rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">
+                                Fermer
+                            </button>
+                        </div>
+                    </div>
+                    <div id="activities-console-box" class="ui-pill rounded-2xl p-3.5 font-mono text-[11px] leading-relaxed max-h-64 overflow-y-auto space-y-0.5 select-text"></div>
+                </div>
+            </div>
+
+            <!-- 2. Opérations & Suivi (Historique & Gestion des erreurs) -->
+            <div class="space-y-3">
+                <button id="btn-history-activities" type="button" onclick="openActivitiesSubpage('history')" title="Consulter l'historique complet des opérations et actions"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 14"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Historique</div>
+                            <div class="text-[11px] opacity-60">Imports &amp; médias, analyses IA et journal complet des actions.</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span id="act-history-hub-count" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold">0</span>
+                        <svg class="w-4 h-4 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </div>
+                </button>
+
+                <button id="btn-errors-activities" type="button" onclick="openActivitiesSubpage('errors')" title="Ouvrir la page Erreurs"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Erreurs</div>
+                            <div class="text-[11px] opacity-60">Erreurs de traitement, métadonnées manquantes et historique des corrections.</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span id="act-errors-hub-count" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-amber-400">0</span>
+                        <svg class="w-4 h-4 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </div>
+                </button>
+            </div>
+
+            <!-- 3. Médias & Fichiers -->
+            <div class="pt-2 space-y-3">
+                <div class="flex items-center gap-3 px-1">
+                    <h2 id="activities-media-group-heading" class="text-xs font-extrabold uppercase tracking-wider opacity-55 shrink-0">Médias &amp; Fichiers</h2>
+                    <div class="h-px flex-1 bg-[var(--border-subtle)]"></div>
+                </div>
+
+                <button id="btn-recent-activities" type="button" onclick="switchTab('recent')" title="Voir les derniers médias ajoutés"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Ajoutés récemment</div>
+                            <div class="text-[11px] opacity-60">Consulter les derniers médias importés dans la bibliothèque.</div>
+                        </div>
+                    </div>
+                    <svg class="w-4 h-4 shrink-0 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+
+                <button id="btn-corrupted-activities" type="button" onclick="openActivitiesSubpage('corrupted')" title="Consulter les fichiers corrompus, tronqués ou incomplets"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl bg-rose-500/15 text-rose-400 flex items-center justify-center shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Fichiers corrompus</div>
+                            <div class="text-[11px] opacity-60">Vidéos ou images corrompues, tronquées ou incomplètes détectées à l'ouverture.</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span id="act-corrupted-hub-count" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-rose-400">0</span>
+                        <svg class="w-4 h-4 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </div>
+                </button>
+            </div>
+        </div>
+
+        <!-- SOUS-PAGE : FICHIERS CORROMPUS -->
+        <div id="activities-subpage-corrupted" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 min-h-[44px]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button id="btn-back-from-corrupted" type="button" onclick="openActivitiesSubpage('hub')"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span>Activités</span>
+                    </button>
+                    <h2 class="text-2xl font-extrabold tracking-tight leading-none truncate">Fichiers corrompus</h2>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button id="act-corrupted-scan-btn" type="button" onclick="startCorruptedVideosAudit()" title="Analyser l'intégrité complète des vidéos (détecte les vidéos tronquées)"
+                            class="plum-btn rounded-full px-3.5 py-1.5 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        <span>Analyser les vidéos</span>
+                    </button>
+                    <button type="button" onclick="loadActivitiesErrors()" title="Actualiser la liste"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                        <span>Actualiser</span>
+                    </button>
+                </div>
+            </div>
+            <div id="act-corrupted-scan-status" class="hidden ui-card rounded-2xl px-4 py-2.5 text-xs font-bold flex items-center justify-between gap-3"></div>
+            <section id="activities-corrupted-section" class="ui-card rounded-3xl p-5 shadow-sm space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-8 h-8 rounded-2xl bg-rose-500/15 text-rose-400 flex items-center justify-center shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-sm font-extrabold leading-tight">Médias corrompus, tronqués ou incomplets</h3>
+                            <p class="text-[11px] opacity-60">Fichiers détectés comme illisibles lors de l'ouverture ou de la génération de miniature.</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button id="act-corrupted-ignore-all-btn" type="button" onclick="corruptedMediaAction('ignore_all')" class="hidden ui-pill hover:bg-[var(--bg-hover)] hover:text-amber-400 px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer">
+                            Tout ignorer
+                        </button>
+                        <span id="act-corrupted-count" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-rose-400 shrink-0">0</span>
+                    </div>
+                </div>
+                <div id="activities-corrupted-list" class="space-y-2">
+                    <div class="ui-pill rounded-2xl p-4 text-center text-xs font-semibold opacity-60">
+                        Aucun fichier corrompu, tronqué ou incomplet détecté.
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- SOUS-PAGE : HISTORIQUE -->
+        <div id="activities-subpage-history" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 min-h-[44px]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button id="btn-back-from-history" type="button" onclick="openActivitiesSubpage('hub')"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span>Activités</span>
+                    </button>
+                    <h2 class="text-2xl font-extrabold tracking-tight leading-none truncate">Historique</h2>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-export-activities" type="button" onclick="exportActivitiesHistory()" title="Exporter l'historique des activités vers un fichier JSON"
+                            class="ui-card hover:bg-[var(--bg-hover)] hover:text-emerald-500 rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>Sauvegarder</span>
+                    </button>
+                    <button id="btn-clear-all-activities" type="button" onclick="openClearActivitiesConfirm()" title="Vider tout l'historique des activités"
+                            class="hidden ui-card hover:bg-[var(--bg-hover)] hover:text-rose-500 rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                        <span>Tout supprimer</span>
+                    </button>
+                </div>
+            </div>
+
+        <div id="activities-full-list" class="space-y-4">
+            <!-- Section 1 : Imports & Médias -->
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-8 h-8 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h2 class="text-sm font-extrabold leading-tight">Imports &amp; Médias</h2>
+                            <p class="text-[11px] opacity-60">Importations de dossiers, décompressions Takeout et correction des métadonnées.</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button id="act-toggle-operations" type="button" onclick="toggleActivitySection('operations')"
+                                class="hidden ui-pill hover:bg-[var(--bg-hover)] px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 transition cursor-pointer">
+                            <span id="act-toggle-lbl-operations">Tout voir</span>
+                            <svg id="act-toggle-chevron-operations" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <span id="act-count-operations" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold shrink-0">0</span>
+                    </div>
+                </div>
+                <div id="activities-list-operations" class="space-y-2">
+                    <div class="ui-pill rounded-2xl p-5 text-center text-xs font-semibold opacity-60">
+                        Aucune opération d'import ou de métadonnées enregistrée.
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section 2 : Analyses IA & Détections -->
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-8 h-8 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2a4 4 0 0 1 4 4v1a3 3 0 0 1 3 3v1a2 2 0 0 1 2 2v1a3 3 0 0 1-3 3h-1v2a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3v-2H6a3 3 0 0 1-3-3v-1a2 2 0 0 1 2-2v-1a3 3 0 0 1 3-3V6a4 4 0 0 1 4-4z"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h2 class="text-sm font-extrabold leading-tight">Analyses IA &amp; Détections</h2>
+                            <p class="text-[11px] opacity-60">Reconnaissance faciale, OCR, détection des doublons, similarités et indexation CLIP.</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button id="act-toggle-analyses" type="button" onclick="toggleActivitySection('analyses')"
+                                class="hidden ui-pill hover:bg-[var(--bg-hover)] px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 transition cursor-pointer">
+                            <span id="act-toggle-lbl-analyses">Tout voir</span>
+                            <svg id="act-toggle-chevron-analyses" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <span id="act-count-analyses" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold shrink-0">0</span>
+                    </div>
+                </div>
+                <div id="activities-list-analyses" class="space-y-2">
+                    <div class="ui-pill rounded-2xl p-5 text-center text-xs font-semibold opacity-60">
+                        Aucune analyse IA enregistrée pour le moment.
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section 3 : Journal des actions -->
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-8 h-8 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h2 class="text-sm font-extrabold leading-tight">Journal des actions</h2>
+                            <p class="text-[11px] opacity-60">Suppressions, modifications, favoris, gestion des albums, partages et téléchargements.</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button id="act-toggle-actions" type="button" onclick="toggleActivitySection('actions')"
+                                class="hidden ui-pill hover:bg-[var(--bg-hover)] px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 transition cursor-pointer">
+                            <span id="act-toggle-lbl-actions">Tout voir</span>
+                            <svg id="act-toggle-chevron-actions" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <span id="act-count-actions" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold shrink-0">0</span>
+                    </div>
+                </div>
+                <div id="activities-list-actions" class="space-y-2">
+                    <div class="ui-pill rounded-2xl p-5 text-center text-xs font-semibold opacity-60">
+                        Aucune action utilisateur enregistrée pour le moment.
+                    </div>
+                </div>
+            </section>
+        </div>
+        </div>
+
+        <!-- SOUS-PAGE : ERREURS -->
+        <div id="activities-subpage-errors" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 min-h-[44px]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button id="btn-back-from-errors" type="button" onclick="openActivitiesSubpage('hub')"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span>Activités</span>
+                    </button>
+                    <h2 class="text-2xl font-extrabold tracking-tight leading-none truncate">Erreurs</h2>
+                </div>
+                <button type="button" onclick="loadActivitiesErrors()" title="Actualiser les erreurs"
+                        class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    <span>Actualiser</span>
+                </button>
+            </div>
+            <section id="activities-errors-section" class="ui-card rounded-3xl p-5 shadow-sm space-y-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-8 h-8 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        <h2 class="text-sm font-extrabold leading-tight">Erreurs actives</h2>
+                        <p class="text-[11px] opacity-60">Corrigez ou ignorez les erreurs pour les archiver dans l'historique ci-dessous.</p>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <span id="act-err-count-failed" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-rose-400">0 erreur</span>
+                    <span id="act-err-count-nometa" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-amber-400">0 sans métadonnée</span>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button id="act-err-tab-all" type="button" onclick="setActivitiesErrorFilter('all')" class="nav-item-active px-3 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer">Tout</button>
+                    <button id="act-err-tab-failed" type="button" onclick="setActivitiesErrorFilter('failed')" class="ui-pill hover:bg-[var(--bg-hover)] px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer">Erreurs</button>
+                    <button id="act-err-tab-nometa" type="button" onclick="setActivitiesErrorFilter('nometa')" class="ui-pill hover:bg-[var(--bg-hover)] px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer">Métadonnées manquantes</button>
+                    <button id="act-err-tab-history" type="button" onclick="setActivitiesErrorFilter('history')" class="ui-pill hover:bg-[var(--bg-hover)] px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer">Tâches</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <input id="act-errors-search" type="text" placeholder="Rechercher fichier ou raison..." oninput="renderActivitiesErrors()"
+                           class="ui-pill rounded-full px-3 py-1 text-xs font-semibold outline-none w-52"/>
+                    <button id="act-btn-retry-nometa" type="button" onclick="retryMissingMetadataFromActivities()" class="hidden plum-btn rounded-full px-3 py-1 text-[11px] font-bold shadow-sm transition cursor-pointer">
+                        Corriger métadonnées
+                    </button>
+                    <button id="act-btn-ignore-all" type="button" onclick="ignoreAllVisibleActivityErrors()" class="hidden ui-pill hover:bg-[var(--bg-hover)] rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">
+                        Tout ignorer
+                    </button>
+                    <button type="button" onclick="copyActivitiesErrorsReport()" class="ui-pill hover:bg-[var(--bg-hover)] rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">
+                        Copier le rapport
+                    </button>
+                </div>
+            </div>
+
+            <div id="activities-errors-list" class="max-h-96 overflow-y-auto space-y-2 pr-1">
+                <div class="ui-pill rounded-2xl p-5 text-center text-xs font-semibold opacity-60">
+                    Aucune erreur ou fichier non traité détecté.
+                </div>
+            </div>
+        </section>
+
+        <!-- HISTORIQUE DES ERREURS (CORRIGÉES / IGNORÉES) -->
+        <section id="activities-errors-history-section" class="ui-card rounded-3xl p-5 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-8 h-8 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 14"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="text-sm font-extrabold leading-tight">Historique des erreurs</h3>
+                        <p class="text-[11px] opacity-60">Anciennes erreurs corrigées ou ignorées.</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button id="act-btn-clear-err-history" type="button" onclick="clearResolvedActivityErrorsHistory()" class="hidden ui-pill hover:bg-[var(--bg-hover)] hover:text-rose-400 rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">
+                        Vider
+                    </button>
+                    <span id="act-err-history-count" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold">0</span>
+                </div>
+            </div>
+            <div id="activities-errors-history-list" class="max-h-72 overflow-y-auto space-y-2 pr-1">
+                <div class="ui-pill rounded-2xl p-4 text-center text-xs font-semibold opacity-60">
+                    Aucune erreur corrigée ou ignorée pour le moment.
+                </div>
+            </div>
+        </section>
+        </div>
+    </div>
+
+    <!-- Modale de confirmation : Vider toutes les activités -->
+    <div id="activities-confirm-clear-modal" class="hidden fixed inset-0 bg-black/45 backdrop-blur-sm z-50 flex items-center justify-center p-4 select-none" onclick="if(event.target===this) closeClearActivitiesConfirm()">
+        <div class="ui-card rounded-[28px] max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
+            <div class="flex items-center justify-between gap-2">
+                <h2 class="text-base font-extrabold leading-tight">Vider les activités</h2>
+                <button type="button" onclick="closeClearActivitiesConfirm()" title="Fermer" class="w-6 h-6 rounded-full border-[1.8px] border-current/75 flex items-center justify-center text-xs font-extrabold hover:bg-rose-500/20 hover:text-rose-400 hover:border-rose-400 transition cursor-pointer shrink-0">✕</button>
+            </div>
+            <p class="text-xs font-semibold opacity-80 leading-relaxed">
+                Voulez-vous vraiment supprimer tout l'historique des activités de cette bibliothèque ? Pensez à sauvegarder avant si besoin.
+            </p>
+            <div class="flex items-center justify-center gap-3 pt-1">
+                <button type="button" onclick="closeClearActivitiesConfirm()" class="ui-pill hover:bg-[var(--bg-hover)] px-6 py-2 rounded-full text-xs font-extrabold transition cursor-pointer">
+                    Annuler
+                </button>
+                <button type="button" onclick="confirmClearAllActivities()" class="bg-rose-600 hover:bg-rose-500 text-white px-6 py-2 rounded-full text-xs font-extrabold shadow-md transition cursor-pointer">
+                    Tout supprimer
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modale de confirmation : Arrêt / Redémarrage avec activité en cours -->
+    <div id="power-activity-modal" class="hidden fixed inset-0 bg-black/45 backdrop-blur-sm z-50 flex items-center justify-center p-4 select-none" onclick="if(event.target===this) closePowerActivityModal()">
+        <div class="ui-card rounded-[28px] max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between gap-2">
+                <h2 id="power-modal-title" class="text-base font-extrabold leading-tight">Confirmation</h2>
+                <button type="button" onclick="closePowerActivityModal()" title="Fermer" class="w-6 h-6 rounded-full border-[1.8px] border-current/75 flex items-center justify-center text-xs font-extrabold hover:bg-rose-500/20 hover:text-rose-400 hover:border-rose-400 transition cursor-pointer shrink-0">✕</button>
+            </div>
+            <div id="power-modal-running-badge" class="hidden ui-pill rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                <span id="power-modal-running-step" class="truncate"></span>
+            </div>
+            <p id="power-modal-msg" class="text-xs font-semibold opacity-80 leading-relaxed"></p>
+
+            <!-- Choix quand une activité est en cours -->
+            <div id="power-modal-active-choices" class="hidden space-y-2 pt-1">
+                <button type="button" onclick="executePowerAction('pause')"
+                        class="w-full ui-pill hover:bg-[var(--bg-hover)] hover:text-amber-500 px-4 py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-between transition cursor-pointer">
+                    <span>Mettre en pause</span>
+                    <span class="text-[10px] font-semibold opacity-65">Reprise possible au prochain lancement</span>
+                </button>
+                <button type="button" onclick="executePowerAction('stop')"
+                        class="w-full ui-pill hover:bg-[var(--bg-hover)] hover:text-rose-500 px-4 py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-between transition cursor-pointer">
+                    <span>Arrêter l'activité</span>
+                    <span class="text-[10px] font-semibold opacity-65">Stopper l'opération avant de quitter</span>
+                </button>
+                <button type="button" onclick="executePowerAction('ignore')"
+                        class="w-full ui-pill hover:bg-[var(--bg-hover)] px-4 py-2.5 rounded-2xl text-xs font-extrabold flex items-center justify-between transition cursor-pointer">
+                    <span>Ignorer l'activité</span>
+                    <span class="text-[10px] font-semibold opacity-65">Continuer sans attendre</span>
+                </button>
+                <div class="flex justify-end pt-1">
+                    <button type="button" onclick="closePowerActivityModal()" class="ui-pill hover:bg-[var(--bg-hover)] px-5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer">
+                        Annuler
+                    </button>
+                </div>
+            </div>
+
+            <!-- Choix simple quand aucune activité n'est en cours -->
+            <div id="power-modal-idle-choices" class="hidden flex items-center justify-center gap-3 pt-1">
+                <button type="button" onclick="closePowerActivityModal()" class="ui-pill hover:bg-[var(--bg-hover)] px-6 py-2 rounded-full text-xs font-extrabold transition cursor-pointer">
+                    Annuler
+                </button>
+                <button id="power-modal-idle-confirm-btn" type="button" onclick="executePowerAction('pause')" class="plum-btn px-6 py-2 rounded-full text-xs font-extrabold shadow-md transition cursor-pointer">
+                    Confirmer
+                </button>
+            </div>
+        </div>
+    </div>

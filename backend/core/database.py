@@ -62,9 +62,21 @@ def _ensure_media_kind_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE processed_files ADD COLUMN file_ext TEXT DEFAULT ''")
     if "media_kind" not in cols:
         conn.execute("ALTER TABLE processed_files ADD COLUMN media_kind TEXT DEFAULT ''")
+    if "file_name" not in cols:
+        conn.execute("ALTER TABLE processed_files ADD COLUMN file_name TEXT DEFAULT ''")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pf_kind ON processed_files(is_duplicate, is_trashed, media_kind)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pf_kind_ts ON processed_files(is_duplicate, is_trashed, media_kind, timestamp DESC)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pf_ext ON processed_files(is_duplicate, is_trashed, file_ext)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_pf_filename ON processed_files(is_duplicate, is_trashed, file_name)")
+
+    missing_fn = conn.execute(
+        "SELECT rowid, dest_path FROM processed_files WHERE dest_path IS NOT NULL AND (file_name IS NULL OR file_name = '')"
+    ).fetchall()
+    if missing_fn:
+        conn.executemany(
+            "UPDATE processed_files SET file_name = ? WHERE rowid = ?",
+            [(Path(r[1]).name.lower(), r[0]) for r in missing_fn],
+        )
 
     ext_case, kind_case = _build_ext_and_kind_case_sql("dest_path")
     conn.execute(f"""

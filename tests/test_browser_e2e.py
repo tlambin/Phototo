@@ -211,7 +211,10 @@ class TestBrowserE2EEdge(unittest.TestCase):
         http_failures = []
 
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel="msedge", headless=True)
+            try:
+                browser = pw.chromium.launch(channel="msedge", headless=True)
+            except Exception:
+                browser = pw.chromium.launch(headless=True)
             context = browser.new_context(viewport={"width": 1360, "height": 900})
             page = context.new_page()
 

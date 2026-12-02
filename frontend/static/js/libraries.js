@@ -64,7 +64,7 @@ async function loadLibrariesDropdown() {
 function triggerLibraryIconUpload() {
     const active = librariesConfig?.active_library;
     if (!active) {
-        alert("Créez ou sélectionnez d'abord une bibliothèque.");
+        showAppToast("Créez ou sélectionnez d'abord une bibliothèque.", 'info');
         return;
     }
     const inp = document.getElementById('lib-icon-file-input');
@@ -88,7 +88,7 @@ async function uploadActiveLibraryIcon(input) {
         });
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            alert(err.detail || "Impossible d'enregistrer l'image de la bibliothèque.");
+            showAppToast(err.detail || "Impossible d'enregistrer l'image de la bibliothèque.", 'error');
             return;
         }
         await loadLibrariesDropdown();
@@ -358,7 +358,7 @@ function removeLibrarySourceFolder(mode, idx) {
     const folders = mode === 'create' ? pendingCreateLibFolders : pendingEditLibFolders;
     if (idx < 0 || idx >= folders.length) return;
     if (mode === 'edit' && folders.length <= 1) {
-        alert("La bibliothèque doit conserver au moins une source. Ajoutez d'abord un autre dossier.");
+        showAppToast("La bibliothèque doit conserver au moins une source. Ajoutez d'abord un autre dossier.", 'info');
         return;
     }
 
@@ -432,7 +432,7 @@ async function confirmRemoveLibrarySource() {
         });
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            alert(err.detail || "Impossible de retirer cette source.");
+            showAppToast(err.detail || "Impossible de retirer cette source.", 'error');
             return;
         }
         _savedEditLibFolders.delete(_normalizeLibFolderKey(path));
@@ -597,11 +597,11 @@ async function pickLibraryFolder(mode, createNewSubfolder = false) {
 async function submitCreateLibraryModal() {
     const name = (document.getElementById('lib-create-name').value || '').trim();
     if (!name) {
-        alert("Veuillez choisir un nom pour la bibliothèque.");
+        showAppToast("Veuillez choisir un nom pour la bibliothèque.", 'info');
         return;
     }
     if (!pendingCreateLibFolders.length) {
-        alert("Veuillez ajouter au moins un dossier source.");
+        showAppToast("Veuillez ajouter au moins un dossier source.", 'info');
         return;
     }
 
@@ -643,7 +643,7 @@ async function submitEditLibraryModal() {
     const origName = librariesConfig.active_library;
     if (!origName) return;
     if (!pendingEditLibFolders.length) {
-        alert("Veuillez conserver ou ajouter au moins un dossier source.");
+        showAppToast("Veuillez conserver ou ajouter au moins un dossier source.", 'info');
         return;
     }
     const newName = (document.getElementById('lib-edit-new-name').value || '').trim() || origName;
@@ -714,7 +714,7 @@ function openMergeLibraryModal() {
     hideAllTopPopovers();
     const names = Object.keys(librariesConfig.libraries || {});
     if (names.length < 2) {
-        alert("Créez au moins 2 bibliothèques pour pouvoir les fusionner.");
+        showAppToast("Créez au moins 2 bibliothèques pour pouvoir les fusionner.", 'info');
         return;
     }
     const active = librariesConfig.active_library || names[0];
@@ -741,7 +741,7 @@ async function confirmMergeLibraries(fastMerge = false) {
     const dst = librariesConfig.active_library || document.getElementById('merge-dst-lib')?.value || '';
 
     if (!src) {
-        alert("Veuillez d'abord dérouler la liste et sélectionner la bibliothèque à fusionner.");
+        showAppToast("Veuillez d'abord dérouler la liste et sélectionner la bibliothèque à fusionner.", 'info');
         return;
     }
 
@@ -758,9 +758,9 @@ async function confirmMergeLibraries(fastMerge = false) {
     if (!res.ok) {
         try {
             const err = await res.json();
-            alert(err.detail || "Erreur lors de la fusion des bibliothèques.");
+            showAppToast(err.detail || "Erreur lors de la fusion des bibliothèques.", 'error');
         } catch (e) {
-            alert("Erreur lors de la fusion des bibliothèques.");
+            showAppToast("Erreur lors de la fusion des bibliothèques.", 'error');
         }
         return;
     }

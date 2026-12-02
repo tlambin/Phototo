@@ -1789,7 +1789,7 @@ async function downloadGalleryBatch() {
         body: JSON.stringify({ source_paths: items.map(it => it.source_path) })
     });
     if (!res.ok) {
-        alert('Impossible de télécharger la sélection.');
+        showAppToast('Impossible de télécharger la sélection.', 'error');
         return;
     }
     const blob = await res.blob();

@@ -1471,6 +1471,90 @@ function hideAppToast() {
     }
 }
 
+function _openAppDialog({ title = 'Confirmation', message = '', mode = 'confirm', defaultValue = '', placeholder = '', confirmLabel = 'Confirmer', cancelLabel = 'Annuler', danger = false } = {}) {
+    return new Promise((resolve) => {
+        if (typeof document === 'undefined' || !document.body) {
+            resolve(mode === 'prompt' ? defaultValue : true);
+            return;
+        }
+        let host = document.getElementById('app-dialog-modal');
+        if (!host) {
+            host = document.createElement('div');
+            host.id = 'app-dialog-modal';
+            host.className = 'hidden fixed inset-0 z-[80] bg-black/50 backdrop-blur-md flex items-center justify-center p-4';
+            document.body.appendChild(host);
+        }
+        const safeTitle = escapeHtml(title);
+        const safeMsg = escapeHtml(message).replace(/\n/g, '<br/>');
+        const safeConfirm = escapeHtml(confirmLabel);
+        const safeCancel = escapeHtml(cancelLabel);
+        const confirmCls = danger
+            ? 'bg-rose-500 hover:bg-rose-600 text-white px-4 py-1.5 rounded-full text-xs font-extrabold shadow-sm transition cursor-pointer'
+            : 'plum-btn px-4 py-1.5 rounded-full text-xs font-extrabold shadow-sm cursor-pointer';
+        const inputHtml = mode === 'prompt'
+            ? `<input id="app-dialog-input" type="text" value="${escapeHtml(defaultValue)}" placeholder="${escapeHtml(placeholder)}" class="ui-pill w-full px-3.5 py-2 rounded-full text-xs font-semibold outline-none focus:ring-2 focus:ring-current/25" />`
+            : '';
+
+        host.innerHTML = `
+            <div class="ui-card w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-4" onclick="event.stopPropagation()">
+                <div class="flex items-center justify-between gap-2">
+                    <h3 class="text-sm font-extrabold">${safeTitle}</h3>
+                    <button id="app-dialog-close" type="button" class="ui-pill hover:bg-[var(--bg-hover)] w-7 h-7 rounded-full flex items-center justify-center text-xs cursor-pointer">✕</button>
+                </div>
+                <div class="text-xs opacity-85 leading-relaxed">${safeMsg}</div>
+                ${inputHtml}
+                <div class="flex items-center justify-end gap-2 pt-1">
+                    <button id="app-dialog-cancel" type="button" class="ui-pill hover:bg-[var(--bg-hover)] px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer">${safeCancel}</button>
+                    <button id="app-dialog-ok" type="button" class="${confirmCls}">${safeConfirm}</button>
+                </div>
+            </div>`;
+        host.classList.remove('hidden');
+
+        const cleanup = (val) => {
+            document.removeEventListener('keydown', onKey);
+            host.classList.add('hidden');
+            host.innerHTML = '';
+            resolve(val);
+        };
+        const submit = () => {
+            if (mode === 'prompt') {
+                const inp = document.getElementById('app-dialog-input');
+                cleanup(inp ? inp.value : '');
+            } else {
+                cleanup(true);
+            }
+        };
+        const cancel = () => cleanup(mode === 'prompt' ? null : false);
+        const onKey = (ev) => {
+            if (ev.key === 'Escape') { ev.preventDefault(); cancel(); }
+            else if (ev.key === 'Enter' && mode === 'prompt') { ev.preventDefault(); submit(); }
+        };
+
+        host.onclick = cancel;
+        document.addEventListener('keydown', onKey);
+        const btnOk = document.getElementById('app-dialog-ok');
+        const btnCancel = document.getElementById('app-dialog-cancel');
+        const btnClose = document.getElementById('app-dialog-close');
+        if (btnOk) btnOk.onclick = submit;
+        if (btnCancel) btnCancel.onclick = cancel;
+        if (btnClose) btnClose.onclick = cancel;
+        if (mode === 'prompt') {
+            const inp = document.getElementById('app-dialog-input');
+            if (inp) { inp.focus(); inp.select(); }
+        } else if (btnOk) {
+            btnOk.focus();
+        }
+    });
+}
+
+function showAppConfirm(message, options = {}) {
+    return _openAppDialog({ ...options, message, mode: 'confirm' });
+}
+
+function showAppPrompt(message, defaultValue = '', options = {}) {
+    return _openAppDialog({ ...options, message, defaultValue, mode: 'prompt' });
+}
+
 async function runTask(taskCode, skipPreflight = false) {
     if (taskCode === 'INGEST' && !skipPreflight) {
         try {
@@ -2306,7 +2390,7 @@ async function corruptedMediaAction(action, idx = -1) {
     if (action !== 'ignore_all') {
         const row = _renderedCorruptedRows[idx];
         if (!row || !row.path) return;
-        if (action === 'delete' && !window.confirm(`Supprimer définitivement ce fichier corrompu ?\n${row.name}`)) {
+        if (action === 'delete' && !(await showAppConfirm(`Supprimer définitivement ce fichier corrompu ?\n${row.name}`, { title: 'Suppression définitive', confirmLabel: 'Supprimer', danger: true }))) {
             return;
         }
         body.path = row.path;
@@ -2686,7 +2770,7 @@ async function resumeOrRetryActivity(activityId, e) {
         const res = await fetch(`/api/activities/${encodeURIComponent(activityId)}/resume`, {method: 'POST'});
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            alert(err.detail || "Impossible de relancer cette opération.");
+            showAppToast(err.detail || "Impossible de relancer cette opération.", 'error');
             return;
         }
         const taskPop = document.getElementById('task-popover');
@@ -3516,7 +3600,7 @@ async function reindexStaleAiModel(moduleId, includeUnknown = true) {
     });
     if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        alert(err.detail || "Impossible de relancer l'analyse.");
+        showAppToast(err.detail || "Impossible de relancer l'analyse.", 'error');
         return;
     }
     await loadAiModulesStatus();
@@ -3646,7 +3730,7 @@ async function _installExternalToolNow(cfg, forceUpdate = false) {
         const res = await fetch(`${cfg.installUrl}?force=${forceUpdate ? 'true' : 'false'}`, { method: 'POST' });
         if (!res.ok && res.status !== 409) {
             const err = await res.json().catch(() => ({}));
-            alert(err.detail || `Impossible de lancer l'installation de ${cfg.label}.`);
+            showAppToast(err.detail || `Impossible de lancer l'installation de ${cfg.label}.`, 'error');
             await _loadExternalToolStatus(cfg, false);
             return;
         }

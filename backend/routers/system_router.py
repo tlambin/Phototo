@@ -295,7 +295,10 @@ async def serve_thumbnail(path: str = "", v: str = ""):
         )
         return FileResponse(thumb_path, media_type="image/webp", headers=cache_hdr)
 
-    if actual.suffix.lower() in VIDEO_EXTS:
+    _non_browser_thumb_exts = VIDEO_EXTS | {
+        ".heic", ".heif", ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".tif", ".tiff", ".bmp",
+    }
+    if actual.suffix.lower() in _non_browser_thumb_exts:
         return Response(
             EMPTY_SVG,
             media_type="image/svg+xml",

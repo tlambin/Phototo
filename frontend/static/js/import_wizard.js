@@ -475,7 +475,7 @@ async function handleSelectedFilesInput(fileList) {
 
 async function confirmWizardImport(forceSpace = false) {
     if (!wizardSelectedPaths.length) {
-        alert("Veuillez conserver ou ajouter au moins une source à importer.");
+        showAppToast("Veuillez conserver ou ajouter au moins une source à importer.", 'info');
         return;
     }
     if (!forceSpace) {
@@ -527,7 +527,7 @@ async function confirmWizardImport(forceSpace = false) {
         });
         if (!libCreateRes.ok) {
             const err = await libCreateRes.json().catch(() => ({}));
-            alert(err.detail || "Impossible de créer la bibliothèque pour l'import.");
+            showAppToast(err.detail || "Impossible de créer la bibliothèque pour l'import.", 'error');
             return;
         }
         await loadLibrariesDropdown();
@@ -561,9 +561,9 @@ async function confirmWizardImport(forceSpace = false) {
     if (!res.ok) {
         try {
             const err = await res.json();
-            alert("Erreur lors de l'importation : " + (err.detail || res.statusText));
+            showAppToast("Erreur lors de l'importation : " + (err.detail || res.statusText), 'error');
         } catch (e) {
-            alert("Erreur serveur (500) lors de l'importation. Vérifiez la console Python.");
+            showAppToast("Erreur serveur (500) lors de l'importation. Vérifiez la console Python.", 'error');
         }
         return;
     }

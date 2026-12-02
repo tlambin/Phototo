@@ -1254,7 +1254,7 @@ async function renameSuggestedUnknownPerson(personId) {
 async function trashSelectedSugItems() {
     const paths = Array.from(_sugPageState.selected || []);
     if (!paths.length) return;
-    if (!confirm(`Déplacer ${paths.length} média(s) sélectionné(s) vers la corbeille ?`)) return;
+    if (!(await showAppConfirm(`Déplacer ${paths.length} média(s) sélectionné(s) vers la corbeille ?`, { title: 'Déplacer vers la corbeille', confirmLabel: 'Corbeille' }))) return;
     const res = await fetch('/api/trash/action', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},

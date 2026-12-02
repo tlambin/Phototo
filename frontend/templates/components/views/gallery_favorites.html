@@ -1,0 +1,372 @@
+    <div id="tab-gallery" class="space-y-5 pr-3.5">
+
+        <!-- En-tête sticky en pilules flottantes : Titre "Galerie" + Nombre d'éléments à gauche, Bouton Options à droite (seul au scroll) -->
+        <div id="gallery-sticky-header" class="sticky-view-header sticky-options-header space-y-3">
+            <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
+                <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
+                    <h1 id="gallery-main-title" class="text-4xl font-extrabold tracking-tight leading-none">Galerie</h1>
+                    <span id="gal-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 éléments</span>
+                    <span id="gallery-active-filter-badge" class="hidden ui-card px-3.5 py-1.5 rounded-full text-xs font-extrabold leading-none translate-y-[1px] items-center gap-2 pointer-events-auto">
+                        <span id="gallery-active-filter-text"></span>
+                        <button onclick="resetAllGalleryFilters()" class="hover:text-rose-500 font-bold">✕</button>
+                    </span>
+                </div>
+                <div class="sticky-options-toggle ml-auto ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                    <button id="gal-sort-filter-btn" type="button" onclick="toggleSortFilterBar()" title="Trier, grouper et filtrer"
+                            class="gal-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                        </svg>
+                        <span id="gal-filter-count" class="hidden absolute -top-0.5 -right-0.5 plum-btn px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
+                    </button>
+                    <button id="gal-options-btn" type="button" onclick="toggleFilterBar()" title="Options d'affichage"
+                            class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                            <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- MENU 1 : OPTIONS D'AFFICHAGE (Date -> Disposition + Densité -> Zoom -> Timeline / Réglages) -->
+            <div id="filter-drawer" class="hidden sticky-options-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3.5 text-xs pointer-events-auto">
+                <!-- 1. Affichage (Linéaire / Dynamique / Personnalisé : icône en haut, texte en bas) -->
+                <div id="gal-view-mode-switch" class="space-y-1.5">
+                    <div class="text-[11px] font-bold opacity-60 px-1">Affichage</div>
+                    <div class="flex items-center gap-1.5">
+                        <button id="gal-mode-inline-btn" type="button" onclick="setGalleryViewMode('INLINE')"
+                                aria-pressed="true" title="Vue Linéaire (groupes de dates horizontaux)"
+                                class="flex-1 min-w-0 rounded-2xl px-1.5 py-2 flex flex-col items-center justify-center gap-1 text-[10px] font-bold transition cursor-pointer border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] whitespace-nowrap">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                                <line x1="4" y1="5" x2="12" y2="5"/><rect x="4" y="8" width="7" height="5" rx="1"/><rect x="13" y="8" width="7" height="5" rx="1"/>
+                                <line x1="4" y1="16" x2="10" y2="16"/><rect x="4" y="19" width="16" height="2" rx="1"/>
+                            </svg>
+                            <span>Linéaire</span>
+                        </button>
+                        <button id="gal-mode-dynamic-btn" type="button" onclick="setGalleryViewMode('DYNAMIC')"
+                                aria-pressed="false" title="Vue Dynamique (Grille, Mosaïque ou Liste)"
+                                class="flex-1 min-w-0 rounded-2xl px-1.5 py-2 flex flex-col items-center justify-center gap-1 text-[10px] font-bold transition cursor-pointer border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] whitespace-nowrap">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                                <rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="10" rx="1.5"/>
+                                <rect x="3" y="13" width="8" height="7" rx="1.5"/><rect x="13" y="16" width="8" height="4" rx="1.5"/>
+                            </svg>
+                            <span>Dynamique</span>
+                        </button>
+                        <button id="gal-mode-custom-btn" type="button" onclick="setGalleryViewMode('CUSTOM')"
+                                aria-pressed="false" title="Vue Personnalisée (ordre libre)"
+                                class="hidden flex-1 min-w-0 rounded-2xl px-1.5 py-2 flex-col items-center justify-center gap-1 text-[10px] font-bold transition cursor-pointer border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] whitespace-nowrap">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                                <path d="M4 9h16M4 15h16M10 3L8 21M16 3l-2 18"/>
+                            </svg>
+                            <span>Personnalisé</span>
+                        </button>
+                    </div>
+                    <div id="gal-custom-order-btn-wrap" class="hidden pt-1">
+                        <button type="button" onclick="openActiveInteriorReorderMode()"
+                                class="w-full ui-pill hover:bg-[var(--bg-hover)] rounded-full px-3 py-2 text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer">
+                            <svg class="w-3.5 h-3.5 shrink-0 opacity-85" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><polyline points="3 8 5 6 7 8"/><polyline points="3 16 5 18 7 16"/></svg>
+                            <span>Personnaliser l'ordre</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. Disposition (icône en haut, texte en bas) -->
+                <div id="gal-layout-buttons-wrap" class="space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                    <div class="text-[11px] font-bold opacity-60 px-1">Disposition</div>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="setGalleryLayout('MASONRY')"
+                                class="flex-1 min-w-0 rounded-2xl px-1.5 py-2 flex flex-col items-center justify-center gap-1 text-[10px] font-bold transition cursor-pointer border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] whitespace-nowrap"
+                                id="layout-btn-MASONRY">
+                            <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/></svg>
+                            <span>Mosaïque</span>
+                        </button>
+                        <button type="button" onclick="setGalleryLayout('GRID')"
+                                class="flex-1 min-w-0 rounded-2xl px-1.5 py-2 flex flex-col items-center justify-center gap-1 text-[10px] font-bold transition cursor-pointer border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] whitespace-nowrap"
+                                id="layout-btn-GRID">
+                            <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+                            <span>Grille</span>
+                        </button>
+                        <button id="layout-btn-LIST" type="button" onclick="setGalleryLayout('LIST')"
+                                class="hidden flex-1 min-w-0 rounded-2xl px-1.5 py-2 flex-col items-center justify-center gap-1 text-[10px] font-bold transition cursor-pointer border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] whitespace-nowrap">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg>
+                            <span>Liste</span>
+                        </button>
+                    </div>
+                    <div id="gal-list-cols-wrap" class="hidden items-center justify-between gap-2 pt-0.5">
+                        <span class="text-[11px] font-bold opacity-60 px-1 shrink-0">Colonnes</span>
+                        <div class="ui-pill rounded-full p-0.5 flex items-center gap-0.5">
+                            <button type="button" data-list-col="1" onclick="setPageListCols('gal', 1)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">1</button>
+                            <button type="button" data-list-col="2" onclick="setPageListCols('gal', 2)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">2</button>
+                            <button type="button" data-list-col="3" onclick="setPageListCols('gal', 3)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">3</button>
+                            <button type="button" data-list-col="4" onclick="setPageListCols('gal', 4)" class="w-7 h-6 rounded-full text-[11px] font-bold transition cursor-pointer">4</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 px-0.5 pt-0.5">
+                        <span class="text-[10px] font-bold opacity-65 shrink-0">Compact</span>
+                        <input id="gal-density-slider" type="range" min="1" max="3" step="1" value="2"
+                               oninput="setGalleryDensitySlider(this.value)" aria-label="Densité d'espacement"
+                               class="phototo-size-slider w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                        <span class="text-[10px] font-bold opacity-65 shrink-0">Spacieux</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2 pt-0.5">
+                        <span class="text-[11px] font-bold opacity-60 px-1 shrink-0">Coins</span>
+                        <div class="flex items-center gap-0.5 p-0.5 rounded-full ui-pill">
+                            <button type="button" onclick="setAppTileRadius('rounded')" class="radius-sync-rounded rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer">Arrondi</button>
+                            <button type="button" onclick="setAppTileRadius('soft')" class="radius-sync-soft rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer">Doux</button>
+                            <button type="button" onclick="setAppTileRadius('square')" class="radius-sync-square rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer">Carré</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Taille -->
+                <div class="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
+                    <div class="text-[11px] font-bold opacity-60 px-1">Taille</div>
+                    <div class="flex items-center gap-2 w-full">
+                        <button type="button" onclick="stepGallerySize(-1)" title="Réduire la taille"
+                                class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">−</button>
+                        <input id="gal-size-slider" type="range" min="1" max="5" step="1" value="3"
+                               oninput="setGallerySize(this.value)" aria-label="Taille des vignettes galerie"
+                               class="phototo-size-slider w-full min-w-0 flex-1" style="--slider-pct: 50%;"/>
+                        <button type="button" onclick="stepGallerySize(1)" title="Agrandir la taille"
+                                class="ui-pill w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold hover:opacity-85 transition cursor-pointer shrink-0">+</button>
+                    </div>
+                </div>
+
+                <!-- 5. Timeline / Créer un groupe & Réglages -->
+                <div class="pt-2 border-t border-[var(--border-subtle)] flex items-center gap-1.5">
+                    <button id="gal-timeline-toggle-btn" type="button" onclick="toggleGalleryTimeline()"
+                            aria-pressed="true" title="Afficher/Masquer la timeline"
+                            class="flex-1 min-w-0 rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]">
+                        <div id="gal-timeline-toggle-icon" class="w-4 h-4 rounded-full nav-item-active flex items-center justify-center transition shrink-0">
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                                <line x1="18" y1="4" x2="18" y2="20"/>
+                                <circle cx="18" cy="8" r="1.5" fill="currentColor"/>
+                                <circle cx="18" cy="15" r="1.5" fill="currentColor"/>
+                                <line x1="5" y1="8" x2="12" y2="8"/>
+                                <line x1="7" y1="15" x2="12" y2="15"/>
+                            </svg>
+                        </div>
+                        <span>Timeline</span>
+                    </button>
+                    <button id="fav-create-group-btn" type="button" onclick="openCustomGroupModal('favorites')"
+                            title="Créer un groupe de favoris"
+                            class="hidden flex-1 min-w-0 ui-pill rounded-full px-3 py-2 items-center justify-center gap-1.5 text-[11px] font-bold hover:bg-[var(--bg-hover)] transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                        <span>Créer groupe</span>
+                    </button>
+                    <button id="gal-page-settings-btn" type="button" onclick="openCurrentMediaPageSettings()"
+                            title="Réglages de cette page"
+                            class="flex-1 min-w-0 ui-pill rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold hover:bg-[var(--bg-hover)] transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                        <span>Réglages</span>
+                    </button>
+                </div>
+
+                <!-- Champs cachés requis par app.js (Favoris / Sans visages / Albums) -->
+                <select id="gal-album" class="hidden"></select>
+                <input id="gal-fav" type="checkbox" class="hidden"/>
+                <input id="gal-nofaces" type="checkbox" class="hidden"/>
+            </div>
+
+            <!-- MENU 2 : TRI, GROUPEMENT & FILTRES -->
+            <div id="gal-sort-filter-drawer" class="hidden sticky-options-drawer w-[304px] ml-auto ui-card rounded-3xl p-4 shadow-2xl space-y-3 text-xs pointer-events-auto">
+                <div class="space-y-2">
+                    <input type="hidden" id="gal-group-by" value="DAY"/>
+                    <div id="gal-group-by-pills" class="ui-pill rounded-full p-0.5 flex items-center gap-0.5 w-full">
+                        <button type="button" data-group-val="DAY" onclick="onChangeGroupBy('DAY')"
+                                class="gal-group-pill nav-item-active flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center transition cursor-pointer whitespace-nowrap">Jour</button>
+                        <button type="button" data-group-val="WEEK" onclick="onChangeGroupBy('WEEK')"
+                                class="gal-group-pill flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Semaine</button>
+                        <button type="button" data-group-val="MONTH" onclick="onChangeGroupBy('MONTH')"
+                                class="gal-group-pill flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Mois</button>
+                        <button type="button" data-group-val="YEAR" onclick="onChangeGroupBy('YEAR')"
+                                class="gal-group-pill flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Année</button>
+                        <button type="button" data-group-val="NONE" onclick="onChangeGroupBy('NONE')"
+                                class="gal-group-pill flex-1 min-w-0 rounded-full px-1.5 py-1.5 text-[10px] font-bold text-center opacity-70 hover:opacity-100 transition cursor-pointer whitespace-nowrap">Aucun</button>
+                    </div>
+
+                    <div class="ui-pill rounded-full p-0.5 flex items-center gap-1 w-full">
+                        <span class="text-[10px] font-bold opacity-55 pl-3 shrink-0">Trier</span>
+                        <div class="relative flex-1 min-w-0">
+                            <select id="gal-sort-by" onchange="refreshActiveMediaView()" title="Trier par"
+                                    style="-webkit-appearance:none;appearance:none;"
+                                    class="w-full h-7 rounded-full pl-2 pr-7 bg-transparent text-xs font-bold outline-none cursor-pointer">
+                                <option value="date">Date</option>
+                                <option value="name">Nom</option>
+                                <option value="modified">Modification</option>
+                                <option value="added">Date d'ajout</option>
+                            </select>
+                            <svg class="w-3.5 h-3.5 opacity-60 pointer-events-none" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </div>
+                        <input type="hidden" id="gal-sort-order" value="desc"/>
+                        <button type="button" id="gal-sort-dir-btn" onclick="toggleGallerySortOrder()"
+                                title="Ordre décroissant (cliquer pour inverser)"
+                                class="w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0">
+                            <svg id="gal-sort-arrow" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="pt-2.5 border-t border-[var(--border-subtle)] space-y-2.5">
+                    <div class="flex items-center justify-between px-1">
+                        <span class="text-[11px] font-bold opacity-60">Filtrer par</span>
+                        <button id="gal-reset-filters-btn" type="button" onclick="resetAllGalleryFilters()"
+                                class="hidden text-[10px] font-extrabold opacity-75 hover:opacity-100 hover:text-rose-500 transition cursor-pointer">
+                            Tout retirer
+                        </button>
+                    </div>
+                    <div id="gal-active-filter-chips" class="hidden flex flex-wrap gap-1.5"></div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="relative">
+                            <select id="gal-year" onchange="toggleMultiFilterValue('year', this)"
+                                    style="-webkit-appearance:none;appearance:none;"
+                                    class="ui-pill w-full h-8 rounded-full pl-3 pr-7 text-[11px] font-bold outline-none cursor-pointer hover:bg-[var(--bg-hover)] transition">
+                                <option value="">Années</option>
+                            </select>
+                            <svg class="w-3 h-3 opacity-60 pointer-events-none" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </div>
+                        <div class="relative">
+                            <select id="gal-month" onchange="toggleMultiFilterValue('month', this)"
+                                    style="-webkit-appearance:none;appearance:none;"
+                                    class="ui-pill w-full h-8 rounded-full pl-3 pr-7 text-[11px] font-bold outline-none cursor-pointer hover:bg-[var(--bg-hover)] transition">
+                                <option value="">Mois</option>
+                                <option value="01">Janvier</option><option value="02">Février</option>
+                                <option value="03">Mars</option><option value="04">Avril</option>
+                                <option value="05">Mai</option><option value="06">Juin</option>
+                                <option value="07">Juillet</option><option value="08">Août</option>
+                                <option value="09">Septembre</option><option value="10">Octobre</option>
+                                <option value="11">Novembre</option><option value="12">Décembre</option>
+                            </select>
+                            <svg class="w-3 h-3 opacity-60 pointer-events-none" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </div>
+                        <div class="relative">
+                            <select id="gal-type-filter" onchange="toggleMultiFilterValue('type', this)"
+                                    style="-webkit-appearance:none;appearance:none;"
+                                    class="ui-pill w-full h-8 rounded-full pl-3 pr-7 text-[11px] font-bold outline-none cursor-pointer hover:bg-[var(--bg-hover)] transition">
+                                <option value="">Catégories</option>
+                                <option value="PHOTOS">Photos</option>
+                                <option value="VIDEOS">Vidéos</option>
+                                <option value="ANIMATED">Images animées</option>
+                                <option value="RAW">RAW</option>
+                                <option value="SCREENSHOTS">Captures</option>
+                            </select>
+                            <svg class="w-3 h-3 opacity-60 pointer-events-none" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </div>
+                        <div class="relative">
+                            <select id="gal-ext-select" onchange="toggleMultiFilterValue('ext', this)"
+                                    style="-webkit-appearance:none;appearance:none;"
+                                    class="ui-pill w-full h-8 rounded-full pl-3 pr-7 text-[11px] font-bold outline-none cursor-pointer hover:bg-[var(--bg-hover)] transition">
+                                <option value="">Type</option>
+                            </select>
+                            <svg class="w-3 h-3 opacity-60 pointer-events-none" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </div>
+                    </div>
+                    <div class="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
+                        <div class="flex items-center justify-between px-1">
+                            <span class="text-[11px] font-bold opacity-60">Périodes</span>
+                            <button type="button" onclick="addGalleryPeriodFromInputs()" title="Ajouter cette période pour en saisir une autre"
+                                    class="ui-pill hover:bg-[var(--bg-hover)] w-6 h-6 rounded-full flex items-center justify-center transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                            </button>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <label class="ui-pill h-8 rounded-full px-2.5 flex items-center gap-1.5 cursor-pointer">
+                                <span class="text-[10px] font-bold opacity-55 shrink-0">Du</span>
+                                <input id="gal-date-from" type="date" onchange="onGalleryPeriodChange()"
+                                       class="bg-transparent text-[11px] font-bold outline-none cursor-pointer w-full min-w-0"/>
+                            </label>
+                            <label class="ui-pill h-8 rounded-full px-2.5 flex items-center gap-1.5 cursor-pointer">
+                                <span class="text-[10px] font-bold opacity-55 shrink-0">Au</span>
+                                <input id="gal-date-to" type="date" onchange="onGalleryPeriodChange()"
+                                       class="bg-transparent text-[11px] font-bold outline-none cursor-pointer w-full min-w-0"/>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CORPS DE LA GALERIE : Grille de médias pleine largeur -->
+        <div class="w-full">
+        <div id="gallery-media-col" class="w-full min-w-0">
+                <div id="gallery-content-area" class="space-y-6"></div>
+                <div id="gallery-scroll-sentinel" class="py-8 flex justify-center items-center">
+                    <div id="gallery-loading-spinner" class="hidden text-xs font-extrabold opacity-60 animate-pulse">
+                        Chargement des médias...
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== VUE 1B : FAVORIS ==================== -->
+    <div id="tab-favorites" class="hidden space-y-5 pr-3.5">
+        <div id="favorites-sticky-header" class="sticky-view-header sticky-options-header space-y-3">
+            <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
+                <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
+                    <h1 id="favorites-main-title" class="text-4xl font-extrabold tracking-tight leading-none">Favoris</h1>
+                    <span id="fav-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 éléments</span>
+                    <span id="favorites-active-filter-badge" class="hidden ui-card px-3.5 py-1.5 rounded-full text-xs font-extrabold leading-none translate-y-[1px] items-center gap-2 pointer-events-auto">
+                        <span id="favorites-active-filter-text"></span>
+                        <button onclick="resetAllGalleryFilters()" class="hover:text-rose-500 font-bold">✕</button>
+                    </span>
+                </div>
+                <div class="sticky-options-toggle ml-auto ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                    <button id="fav-sort-filter-btn" type="button" onclick="toggleSortFilterBar()" title="Trier, grouper et filtrer"
+                            class="gal-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                        </svg>
+                        <span class="gal-sf-count-badge hidden absolute -top-0.5 -right-0.5 plum-btn px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
+                    </button>
+                    <button id="fav-options-btn" type="button" onclick="toggleFilterBar()" title="Options d'affichage des favoris"
+                            class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                            <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="favorites-groups-bar" class="hidden flex flex-wrap items-center gap-2"></div>
+
+        <div class="w-full">
+            <div id="favorites-media-col" class="w-full min-w-0">
+                <div id="favorites-prev-bar" class="hidden pb-3 flex items-center justify-center gap-2">
+                    <button type="button" onclick="loadPreviousGalleryItems()" class="ui-pill px-4 py-1.5 rounded-full text-xs font-extrabold hover:opacity-85 transition">
+                        ↑ Charger les médias précédents
+                    </button>
+                    <button type="button" onclick="jumpToGalleryTop()" class="ui-card px-3.5 py-1.5 rounded-full text-xs font-bold opacity-75 hover:opacity-100 transition">
+                        ⇈ Tout en haut
+                    </button>
+                </div>
+                <div id="favorites-content-area" class="space-y-6"></div>
+                <div id="favorites-scroll-sentinel" class="py-8 flex justify-center items-center">
+                    <div id="favorites-loading-spinner" class="hidden text-xs font-extrabold opacity-60 animate-pulse">
+                        Chargement des favoris...
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Timeline verticale intégrée au fond remplaçant la scrollbar à droite -->
+    <div id="gallery-timeline-wrapper"
+         class="hidden sm:flex fixed right-0 top-[92px] bottom-3 z-[28] w-9 items-stretch justify-end pointer-events-auto select-none overflow-visible">
+        <div id="timeline-hover-indicator" class="hidden pointer-events-none absolute right-0 flex items-center justify-end z-20" style="top: 16px; transform: translateY(-50%);">
+            <div id="timeline-hover-pill" class="ui-card px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold shadow-lg whitespace-nowrap tracking-tight mr-1"></div>
+            <div id="timeline-hover-line" class="h-[2px] w-7 rounded-full shrink-0"></div>
+        </div>
+        <aside id="gallery-timeline-box"
+               class="relative w-9 h-full overflow-hidden flex flex-col items-end cursor-pointer">
+            <div id="timeline-scroll-marker" class="hidden pointer-events-none absolute rounded-full z-10"></div>
+            <div id="timeline-items-container" class="relative w-full h-full"></div>
+        </aside>
+    </div>
+
+    <!-- ==================== VUE 2 : ALBUMS ==================== -->

@@ -1,0 +1,845 @@
+    <div id="tab-settings" class="hidden max-w-4xl pb-12 space-y-5 pr-3.5">
+        <!-- HUB PRINCIPAL PARAMÈTRES -->
+        <div id="settings-hub-view" class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4 min-h-[44px] mb-1">
+                <h1 class="text-4xl font-extrabold tracking-tight leading-none">Paramètres</h1>
+                <div id="settings-power-bar" class="ui-card rounded-full p-1 flex items-center gap-1 shadow-sm shrink-0">
+                    <button type="button" onclick="restartApplication()" title="Redémarrer le logiciel"
+                            class="ui-pill hover:bg-amber-500/20 hover:text-amber-400 rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                        <span>Redémarrer</span>
+                    </button>
+                    <button type="button" onclick="shutdownApplication()" title="Arrêter le logiciel"
+                            class="ui-pill hover:bg-rose-500/20 hover:text-rose-400 rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                        <span>Arrêter</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Groupe 1 : Interface & Localisation -->
+            <div class="space-y-3">
+                <button id="btn-settings-appearance" type="button" onclick="openSettingsSubpage('appearance')" title="Personnaliser le thème, le style, la visionneuse et les couleurs"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Apparence &amp; Thème</div>
+                            <div class="text-[11px] opacity-60">Thème clair/sombre/OLED, style Glass/Solide, visionneuse, couleurs et options détaillées.</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span id="settings-hub-appearance-pill" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold">Clair · Glass</span>
+                        <svg class="w-4 h-4 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </div>
+                </button>
+
+                <button id="btn-settings-region" type="button" onclick="openSettingsSubpage('region')" title="Configurer la langue, le pays d'origine, le mode hors-ligne et le lexique FR → EN"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Langue, Région &amp; Hors-ligne</div>
+                            <div class="text-[11px] opacity-60">Langue, pays d'origine, fuseau horaire, mode hors-ligne et lexique de traduction FR → EN.</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span id="settings-hub-region-pill" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold">Français · En ligne</span>
+                        <svg class="w-4 h-4 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Groupe 2 : Import, Machine & Moteurs IA -->
+            <div class="pt-2 space-y-3">
+                <div class="flex items-center gap-3 px-1">
+                    <h2 class="text-xs font-extrabold uppercase tracking-wider opacity-55 shrink-0">Import, Machine &amp; IA</h2>
+                    <div class="h-px flex-1 bg-[var(--border-subtle)]"></div>
+                </div>
+
+                <button id="btn-settings-takeout" type="button" onclick="openSettingsSubpage('takeout')" title="Configurer les préférences Google Takeout et le moteur ExifTool"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M21.35 11.1H12v3.2h5.35c-.25 1.4-1.05 2.6-2.25 3.4v2.8h3.6c2.1-1.95 3.35-4.8 3.35-8.2 0-.65-.05-1.25-.15-1.8z"/>
+                                <path d="M12 22c3.05 0 5.6-1 7.45-2.75l-3.6-2.8c-1 .68-2.3 1.08-3.85 1.08-2.95 0-5.45-2-6.35-4.68H1.95v2.9C3.8 19.45 7.6 22 12 22z"/>
+                                <path d="M5.65 12.85c-.23-.68-.36-1.4-.36-2.15s.13-1.47.36-2.15v-2.9H1.95C1.2 7.15.75 8.85.75 10.7s.45 3.55 1.2 5.05l3.7-2.9z"/>
+                                <path d="M12 5.47c1.66 0 3.15.57 4.32 1.69l3.24-3.24C17.6 2.1 15.05 1.2 12 1.2 7.6 1.2 3.8 3.75 1.95 7.45l3.7 2.9C6.55 7.47 9.05 5.47 12 5.47z"/>
+                            </svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Google Takeout &amp; Import</div>
+                            <div class="text-[11px] opacity-60">Architecture des dossiers, fuseau horaire GPS, dossier tampon .zip et ExifTool.</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span id="settings-hub-takeout-pill" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold">Takeout</span>
+                        <svg class="w-4 h-4 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </div>
+                </button>
+
+                <button id="btn-settings-hardware" type="button" onclick="openSettingsSubpage('hardware')" title="Régler la puissance d'utilisation, l'accélération GPU et le moteur FFmpeg"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Performance &amp; Matériel</div>
+                            <div class="text-[11px] opacity-60">Spécifications détectées, accélération GPU, puissance d'utilisation et FFmpeg vidéo.</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span id="settings-hub-hardware-pill" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold">Auto · Équilibrée</span>
+                        <svg class="w-4 h-4 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </div>
+                </button>
+
+                <button id="btn-settings-ai" type="button" onclick="openSettingsSubpage('ai')" title="Installer, vérifier et mettre à jour les modèles d'IA exécutés localement"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4z"/><path d="M6 10v1a6 6 0 0 0 12 0v-1"/><path d="M12 17v5"/><path d="M8 22h8"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Intelligence Artificielle Locale</div>
+                            <div class="text-[11px] opacity-60">Installation, vérification et mises à jour des modèles exécutés 100 % en local.</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span id="settings-hub-ai-pill" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold">Modules IA</span>
+                        <svg class="w-4 h-4 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Groupe 3 : Base de données & Entretien -->
+            <div class="pt-2 space-y-3">
+                <div class="flex items-center gap-3 px-1">
+                    <h2 class="text-xs font-extrabold uppercase tracking-wider opacity-55 shrink-0">Données &amp; Entretien</h2>
+                    <div class="h-px flex-1 bg-[var(--border-subtle)]"></div>
+                </div>
+
+                <button id="btn-settings-maintenance" type="button" onclick="openSettingsSubpage('maintenance')" title="Nettoyer les entrées absentes et sauvegarder la base SQLite"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Maintenance &amp; Sauvegarde</div>
+                            <div class="text-[11px] opacity-60">Nettoyage des entrées orphelines et sauvegarde de la base de données SQLite.</div>
+                        </div>
+                    </div>
+                    <svg class="w-4 h-4 shrink-0 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- SOUS-PAGE : APPARENCE & THÈME -->
+        <div id="settings-subpage-appearance" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 min-h-[44px]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button id="btn-back-from-appearance" type="button" onclick="openSettingsSubpage('hub')"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span>Paramètres</span>
+                    </button>
+                    <h2 class="text-2xl font-extrabold tracking-tight leading-none truncate">Apparence &amp; Thème</h2>
+                </div>
+            </div>
+
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3">
+                <div>
+                    <h3 class="text-sm font-extrabold leading-tight">Aperçu &amp; Ambiance</h3>
+                    <p class="text-[11px] opacity-60">Thème général, rendu des surfaces et ombres portées.</p>
+                </div>
+
+                <!-- Aperçu en direct -->
+                <div id="settings-appearance-preview" class="ui-pill rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="media-tile tile-selected relative w-14 h-14 rounded-[24px] overflow-hidden shrink-0 flex items-center justify-center bg-gradient-to-br from-amber-200/60 via-sky-300/60 to-violet-400/60">
+                            <span class="select-badge-checked absolute top-1.5 left-1.5 w-4 h-4 rounded-full flex items-center justify-center">
+                                <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                            </span>
+                            <span class="fav-badge-active w-5 h-5 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-400 flex items-center justify-center">
+                                <svg class="w-2.5 h-2.5" fill="currentColor" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>
+                            </span>
+                        </div>
+                        <div class="space-y-1">
+                            <div class="text-xs font-extrabold">Aperçu en direct</div>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="plum-btn px-2.5 py-0.5 rounded-full text-[10px] font-extrabold">Action</span>
+                                <span class="nav-item-active px-2.5 py-0.5 rounded-full text-[10px] font-bold">Actif</span>
+                                <span class="ui-card px-2.5 py-0.5 rounded-full text-[10px] font-bold">Carte</span>
+                            </div>
+                        </div>
+                    </div>
+                    <span class="text-[10px] font-semibold opacity-60">Sélection, cartes et boutons mis à jour instantanément</span>
+                </div>
+
+                <!-- Thème (Clair / Sombre / Système) + Option OLED -->
+                <div class="ui-pill rounded-2xl px-3.5 py-2.5 space-y-2">
+                    <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                        <span class="text-xs font-bold">Thème</span>
+                        <div class="flex flex-wrap items-center gap-1 p-1 rounded-full ui-card">
+                            <button id="theme-btn-light" onclick="setAppTheme('light')" class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+                                <span>Clair</span>
+                            </button>
+                            <button id="theme-btn-dark" onclick="setAppTheme('dark')" class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                                <span>Sombre</span>
+                            </button>
+                            <button id="theme-btn-system" onclick="setAppTheme('system')" class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                                <span>Système</span>
+                            </button>
+                        </div>
+                    </div>
+                    <label for="theme-oled-toggle" class="flex items-center justify-between gap-3 pt-1.5 border-t border-[var(--border-subtle)] cursor-pointer select-none">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-2.5 h-2.5 rounded-full bg-black border border-current/35 shrink-0"></span>
+                            <div class="min-w-0">
+                                <span class="text-[11px] font-bold">Noir pur (OLED)</span>
+                                <span class="text-[10px] opacity-60 ml-1.5">Fond noir absolu lorsque le thème sombre est actif</span>
+                            </div>
+                        </div>
+                        <input id="theme-oled-toggle" type="checkbox" onchange="setAppOled(this.checked)" class="w-4 h-4 rounded shrink-0 cursor-pointer"/>
+                    </label>
+                </div>
+
+                <!-- Style d'interface (Glass par défaut / Solide) + Effacer les ombres -->
+                <div class="ui-pill rounded-2xl px-3.5 py-2.5 space-y-2">
+                    <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-bold">Style de l'interface</div>
+                            <div class="text-[10px] opacity-60">Glass : transparence et verre dépoli par défaut · Solide : opaque, sans flou ni transparence.</div>
+                        </div>
+                        <div class="flex items-center gap-1 p-1 rounded-full ui-card shrink-0">
+                            <button id="style-btn-glass" type="button" onclick="setAppStyle('glass')" title="Verre dépoli avec transparence et flou (par défaut)" class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">
+                                <span>Glass</span>
+                            </button>
+                            <button id="style-btn-solid" type="button" onclick="setAppStyle('solid')" title="Surfaces opaques sans flou ni transparence" class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">
+                                <span>Solide</span>
+                            </button>
+                        </div>
+                    </div>
+                    <label for="shadows-off-toggle" class="flex items-center justify-between gap-3 pt-1.5 border-t border-[var(--border-subtle)] cursor-pointer select-none">
+                        <div class="min-w-0">
+                            <span class="text-[11px] font-bold">Effacer les ombres</span>
+                            <span class="text-[10px] opacity-60 ml-1.5">Supprime les ombres portées pour un rendu plat et minimal</span>
+                        </div>
+                        <input id="shadows-off-toggle" type="checkbox" onchange="setAppNoShadows(this.checked)" class="w-4 h-4 rounded shrink-0 cursor-pointer"/>
+                    </label>
+                </div>
+            </section>
+
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3">
+                <div>
+                    <h3 class="text-sm font-extrabold leading-tight">Visionneuse, Couleurs &amp; Détails</h3>
+                    <p class="text-[11px] opacity-60">Palette d'accentuation, affichage plein écran et options fines de la grille.</p>
+                </div>
+
+                <!-- Style de la visionneuse (Studio Thème / Classique) -->
+                <div class="ui-pill rounded-2xl px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                    <div>
+                        <div class="text-xs font-bold">Style de la visionneuse</div>
+                        <div class="text-[10px] opacity-60">Studio : scène encadrée et couleurs du thème · Classique : rendu léger et épuré d'origine.</div>
+                    </div>
+                    <div class="flex items-center gap-1 p-1 rounded-full ui-card shrink-0">
+                        <button id="lbstyle-btn-studio" type="button" onclick="setAppLightboxStyle('studio')" title="Style unifié avec les éditeurs et les couleurs du thème"
+                                class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">
+                            <span>Studio</span>
+                        </button>
+                        <button id="lbstyle-btn-classic" type="button" onclick="setAppLightboxStyle('classic')" title="Ancien style minimaliste transparent"
+                                class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">
+                            <span>Classique</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Couleur & Thèmes -->
+                <div class="ui-pill rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                    <span class="text-xs font-bold">Couleur &amp; Thèmes</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button id="accent-btn-default" type="button" onclick="setAppAccent('default')" title="Par défaut"
+                                class="ui-card rounded-full px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
+                            <span class="w-3 h-3 rounded-full border border-current/30 bg-gradient-to-br from-zinc-900 to-zinc-200 shrink-0"></span>
+                            <span>Défaut</span>
+                        </button>
+                        <button id="accent-btn-slate" type="button" onclick="setAppAccent('slate')" title="Ambiance Ardoise"
+                                class="ui-card rounded-full px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
+                            <span class="w-3 h-3 rounded-full shrink-0" style="background-color:#475569;"></span>
+                            <span>Ardoise</span>
+                        </button>
+                        <button id="accent-btn-midnight" type="button" onclick="setAppAccent('midnight')" title="Ambiance Minuit"
+                                class="ui-card rounded-full px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
+                            <span class="w-3 h-3 rounded-full shrink-0" style="background-color:#37479E;"></span>
+                            <span>Minuit</span>
+                        </button>
+                        <button id="accent-btn-blue" type="button" onclick="setAppAccent('blue')" title="Thème Azur"
+                                class="ui-card rounded-full px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
+                            <span class="w-3 h-3 rounded-full shrink-0" style="background-color:#2B5EA8;"></span>
+                            <span>Azur</span>
+                        </button>
+                        <label id="accent-btn-custom" onclick="setAppAccent('custom')" title="Choisir une couleur libre"
+                               class="ui-card rounded-full px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
+                            <input id="accent-custom-picker" type="color" value="#6366f1"
+                                   oninput="setAppCustomAccentColor(this.value, false)"
+                                   onchange="setAppCustomAccentColor(this.value, true)"
+                                   class="w-3.5 h-3.5 rounded-full border-0 p-0 bg-transparent cursor-pointer shrink-0"/>
+                            <span>Perso</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Sous-option détaillée (Cœur Favoris, Coins, Espacement, Animations) -->
+                <details id="settings-appearance-advanced" class="ui-pill rounded-2xl px-3.5 py-2.5 group">
+                    <summary class="list-none flex items-center justify-between gap-3 cursor-pointer select-none [&::-webkit-details-marker]:hidden">
+                        <div>
+                            <div class="text-xs font-bold">Options d'apparence détaillées</div>
+                            <div class="text-[10px] opacity-60">Couleur du cœur favori, arrondi des coins et animations.</div>
+                        </div>
+                        <svg class="w-4 h-4 opacity-65 shrink-0 transition-transform duration-200 group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                    </summary>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2.5 mt-2 border-t border-[var(--border-subtle)]">
+                        <div class="ui-card rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                            <span class="text-xs font-bold shrink-0">Cœur Favoris</span>
+                            <div class="flex items-center gap-1 p-0.5 rounded-full ui-pill">
+                                <button id="fav-accent-btn-off" type="button" onclick="setAppFavMatchAccent(false)" class="rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer">Rose</button>
+                                <button id="fav-accent-btn-on" type="button" onclick="setAppFavMatchAccent(true)" class="rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer">Assorti</button>
+                            </div>
+                        </div>
+                        <div class="ui-card rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                            <span class="text-xs font-bold shrink-0">Coins</span>
+                            <div class="flex items-center gap-0.5 p-0.5 rounded-full ui-pill">
+                                <button id="radius-btn-rounded" type="button" onclick="setAppTileRadius('rounded')" class="rounded-full px-2 py-0.5 text-[11px] font-bold transition cursor-pointer">Arrondi</button>
+                                <button id="radius-btn-soft" type="button" onclick="setAppTileRadius('soft')" class="rounded-full px-2 py-0.5 text-[11px] font-bold transition cursor-pointer">Doux</button>
+                                <button id="radius-btn-square" type="button" onclick="setAppTileRadius('square')" class="rounded-full px-2 py-0.5 text-[11px] font-bold transition cursor-pointer">Carré</button>
+                            </div>
+                        </div>
+                        <div class="ui-card rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                            <span class="text-xs font-bold shrink-0">Animations</span>
+                            <div class="flex items-center gap-1 p-0.5 rounded-full ui-pill">
+                                <button id="motion-btn-on" type="button" onclick="setAppReduceMotion(false)" class="rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer">Fluide</button>
+                                <button id="motion-btn-off" type="button" onclick="setAppReduceMotion(true)" class="rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer">Réduit</button>
+                            </div>
+                        </div>
+                        <div class="ui-card rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                            <span class="text-xs font-bold shrink-0">Durée vidéos</span>
+                            <div class="flex items-center gap-1 p-0.5 rounded-full ui-pill">
+                                <button id="video-dur-btn-hover" type="button" onclick="setAppVideoDurationAlways(false)" class="rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer">Au survol</button>
+                                <button id="video-dur-btn-always" type="button" onclick="setAppVideoDurationAlways(true)" class="rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer">Toujours</button>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+            </section>
+        </div>
+
+        <!-- SOUS-PAGE : LANGUE, RÉGION & HORS-LIGNE -->
+        <div id="settings-subpage-region" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 min-h-[44px]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button id="btn-back-from-region" type="button" onclick="openSettingsSubpage('hub')"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span>Paramètres</span>
+                    </button>
+                    <h2 class="text-2xl font-extrabold tracking-tight leading-none truncate">Langue, Région &amp; Hors-ligne</h2>
+                </div>
+            </div>
+
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3">
+                <div>
+                    <h3 class="text-sm font-extrabold leading-tight">Localisation &amp; Réseau</h3>
+                    <p class="text-[11px] opacity-60">Langue de l'interface, pays d'origine, fuseau horaire et mode hors-ligne.</p>
+                </div>
+
+                <!-- Langue, Pays d'origine & Fuseau horaire en 3 colonnes propres -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div class="ui-pill rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold shrink-0">Langue</span>
+                        <div class="relative flex items-center">
+                            <select id="settings-lang" onchange="saveAppSettingsQuiet()"
+                                    class="appearance-none bg-transparent pr-5 pl-1 py-0.5 text-xs font-extrabold outline-none cursor-pointer text-right">
+                                <option value="fr">Français</option>
+                                <option value="en">English</option>
+                            </select>
+                            <svg class="w-3 h-3 opacity-65 pointer-events-none absolute right-0.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </div>
+                    </div>
+
+                    <div class="ui-pill rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold shrink-0">Pays d'origine</span>
+                        <div class="relative flex items-center min-w-0">
+                            <select id="settings-home-country" onchange="onHomeCountryChanged()"
+                                    class="appearance-none bg-transparent pr-5 pl-1 py-0.5 text-xs font-extrabold outline-none cursor-pointer text-right truncate max-w-[140px]">
+                                <option value="France">France</option>
+                                <option value="Belgique">Belgique</option>
+                                <option value="Suisse">Suisse</option>
+                                <option value="Canada">Canada</option>
+                                <option value="Luxembourg">Luxembourg</option>
+                                <option value="Espagne">Espagne</option>
+                                <option value="Italie">Italie</option>
+                                <option value="Portugal">Portugal</option>
+                                <option value="Allemagne">Allemagne</option>
+                                <option value="Royaume-Uni">Royaume-Uni</option>
+                                <option value="États-Unis">États-Unis</option>
+                                <option value="Maroc">Maroc</option>
+                                <option value="Algérie">Algérie</option>
+                                <option value="Tunisie">Tunisie</option>
+                                <option value="Japon">Japon</option>
+                                <option value="">Aucun (tout afficher)</option>
+                            </select>
+                            <svg class="w-3 h-3 opacity-65 pointer-events-none absolute right-0.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </div>
+                    </div>
+
+                    <div class="ui-pill rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold shrink-0">Fuseau horaire</span>
+                        <div class="relative flex items-center">
+                            <select id="settings-timezone" onchange="saveAppSettingsQuiet()"
+                                    class="appearance-none bg-transparent pr-5 pl-1 py-0.5 text-xs font-extrabold outline-none cursor-pointer text-right">
+                                <option value="Europe/Paris">Paris / France</option>
+                                <option value="Europe/London">London / UK</option>
+                                <option value="America/New_York">New York / USA</option>
+                                <option value="America/Montreal">Montréal / Canada</option>
+                                <option value="UTC">UTC</option>
+                            </select>
+                            <svg class="w-3 h-3 opacity-65 pointer-events-none absolute right-0.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Phototo 100 % hors-ligne par défaut + options en ligne facultatives -->
+                <div class="ui-pill rounded-2xl p-3.5 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-xs font-extrabold">Options en ligne facultatives</div>
+                            <div class="text-[11px] opacity-65 leading-snug">Phototo fonctionne 100 % hors-ligne par défaut (aucun appel réseau). Activez uniquement les services internet souhaités :</div>
+                        </div>
+                        <span id="settings-online-mode-badge" class="ui-card px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shrink-0">100 % hors-ligne</span>
+                    </div>
+                    <div class="space-y-1.5">
+                        <label class="ui-card hover:bg-[var(--bg-hover)] rounded-xl px-3 py-2 flex items-center justify-between gap-3 cursor-pointer select-none transition">
+                            <div class="min-w-0">
+                                <div class="text-xs font-bold">Carte &amp; géocodage en ligne (OpenStreetMap / Nominatim)</div>
+                                <div class="text-[10.5px] opacity-60 leading-snug">Charge les tuiles détaillées OpenStreetMap et la résolution d'adresses Nominatim au lieu de la carte vectorielle locale.</div>
+                            </div>
+                            <input id="settings-online-map" type="checkbox" onchange="onOnlineOptionsChanged()"
+                                   class="w-4 h-4 accent-[var(--accent)] shrink-0 cursor-pointer"/>
+                        </label>
+                        <label class="ui-card hover:bg-[var(--bg-hover)] rounded-xl px-3 py-2 flex items-center justify-between gap-3 cursor-pointer select-none transition">
+                            <div class="min-w-0">
+                                <div class="text-xs font-bold">Traduction en ligne de secours (recherche IA)</div>
+                                <div class="text-[10.5px] opacity-60 leading-snug">Autorise la traduction automatique FR → EN en ligne pour les recherches IA et les nouvelles catégories.</div>
+                            </div>
+                            <input id="settings-online-translate" type="checkbox" onchange="onOnlineOptionsChanged()"
+                                   class="w-4 h-4 accent-[var(--accent)] shrink-0 cursor-pointer"/>
+                        </label>
+                        <label class="ui-card hover:bg-[var(--bg-hover)] rounded-xl px-3 py-2 flex items-center justify-between gap-3 cursor-pointer select-none transition">
+                            <div class="min-w-0">
+                                <div class="text-xs font-bold">Téléchargements &amp; mises à jour (IA, ExifTool, FFmpeg)</div>
+                                <div class="text-[10.5px] opacity-60 leading-snug">Autorise le téléchargement à la demande des modèles IA manquants et la vérification des mises à jour d'outils.</div>
+                            </div>
+                            <input id="settings-online-updates" type="checkbox" onchange="onOnlineOptionsChanged()"
+                                   class="w-4 h-4 accent-[var(--accent)] shrink-0 cursor-pointer"/>
+                        </label>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Catégories IA & traductions anglaises (FR -> EN) -->
+            <section id="settings-categories-card" class="ui-card rounded-3xl p-5 shadow-sm space-y-3.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <h3 class="text-sm font-extrabold leading-tight">Catégories IA &amp; traductions (FR → EN)</h3>
+                        <p class="text-[11px] opacity-60 leading-snug">Consultez les 10 catégories par défaut, leurs sous-catégories et leur traduction anglaise pour la reconnaissance visuelle par IA, ou ajoutez les vôtres.</p>
+                    </div>
+                    <span id="settings-categories-count-badge" class="ui-pill px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shrink-0">0 catégories</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                    <select id="cat-settings-parent" title="Catégorie parente"
+                            class="ui-pill sm:col-span-3 rounded-full px-3 py-1.5 text-xs font-bold outline-none cursor-pointer">
+                        <option value="">Catégorie principale</option>
+                    </select>
+                    <input id="cat-settings-name" type="text" placeholder="Français (ex : Parapente)"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();createCategoryFromSettings();}"
+                           class="ui-pill sm:col-span-3 rounded-full px-3 py-1.5 text-xs font-semibold outline-none"/>
+                    <input id="cat-settings-prompt-en" type="text" placeholder="Traduction anglaise (ex : paragliding)"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();createCategoryFromSettings();}"
+                           class="ui-pill sm:col-span-4 rounded-full px-3 py-1.5 text-xs font-semibold outline-none"/>
+                    <div class="sm:col-span-2 flex items-center gap-1.5 justify-end">
+                        <button id="cat-settings-translate-btn" type="button" onclick="translateNewCategoryOnline()"
+                                title="Rechercher la traduction anglaise en ligne"
+                                class="ui-pill hover:bg-[var(--bg-hover)] rounded-full px-2.5 py-1.5 text-[11px] font-bold shrink-0 cursor-pointer transition">
+                            En ligne
+                        </button>
+                        <button id="cat-settings-add-btn" type="button" onclick="createCategoryFromSettings()"
+                                class="plum-btn rounded-full px-3 py-1.5 text-xs font-bold shadow-sm shrink-0 cursor-pointer transition">
+                            Ajouter
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div class="ui-pill flex items-center gap-1.5 rounded-full px-2.5 py-1 flex-1 min-w-[170px] max-w-xs">
+                        <svg class="w-3 h-3 opacity-50 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input id="cat-settings-search-input" type="text" placeholder="Filtrer une catégorie (FR ou EN)…"
+                               oninput="setSettingsCategoriesSearchQuery(this.value)"
+                               class="bg-transparent w-full text-[11px] font-semibold outline-none"/>
+                        <button id="cat-settings-search-clear" type="button" onclick="setSettingsCategoriesSearchQuery('')" title="Effacer le filtre"
+                                class="hidden text-[10px] opacity-60 hover:opacity-100 font-extrabold cursor-pointer">✕</button>
+                    </div>
+                </div>
+
+                <div id="settings-categories-list" class="space-y-2.5 max-h-80 overflow-y-auto pr-1"></div>
+            </section>
+        </div>
+
+        <!-- SOUS-PAGE : GOOGLE TAKEOUT & IMPORT -->
+        <div id="settings-subpage-takeout" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 min-h-[44px]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button id="btn-back-from-takeout" type="button" onclick="openSettingsSubpage('hub')"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span>Paramètres</span>
+                    </button>
+                    <h2 class="text-2xl font-extrabold tracking-tight leading-none truncate">Google Takeout &amp; Import</h2>
+                </div>
+            </div>
+
+            <section id="settings-takeout-section" class="space-y-4">
+                <!-- Carte 1 : Organisation des dossiers et des albums -->
+                <div class="ui-card rounded-3xl p-5 shadow-sm space-y-3.5">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M21.35 11.1H12v3.2h5.35c-.25 1.4-1.05 2.6-2.25 3.4v2.8h3.6c2.1-1.95 3.35-4.8 3.35-8.2 0-.65-.05-1.25-.15-1.8z"/>
+                                <path d="M12 22c3.05 0 5.6-1 7.45-2.75l-3.6-2.8c-1 .68-2.3 1.08-3.85 1.08-2.95 0-5.45-2-6.35-4.68H1.95v2.9C3.8 19.45 7.6 22 12 22z"/>
+                                <path d="M5.65 12.85c-.23-.68-.36-1.4-.36-2.15s.13-1.47.36-2.15v-2.9H1.95C1.2 7.15.75 8.85.75 10.7s.45 3.55 1.2 5.05l3.7-2.9z"/>
+                                <path d="M12 5.47c1.66 0 3.15.57 4.32 1.69l3.24-3.24C17.6 2.1 15.05 1.2 12 1.2 7.6 1.2 3.8 3.75 1.95 7.45l3.7 2.9C6.55 7.47 9.05 5.47 12 5.47z"/>
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-extrabold leading-tight">1. Classement des albums &amp; dossiers</h3>
+                            <p class="text-[11px] opacity-65">Choisissez comment Phototo importe vos albums Google Photos et où les fichiers sont copiés sur le disque.</p>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2.5">
+                        <div class="ui-pill rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div class="min-w-0 space-y-0.5">
+                                <div class="text-xs font-extrabold">Architecture des albums</div>
+                                <p class="text-[11px] opacity-65 leading-snug">Détermine si vos albums, favoris et corbeille Google Takeout sont recréés directement, regroupés sous « Google Photos », ou ignorés.</p>
+                            </div>
+                            <div class="relative flex items-center shrink-0">
+                                <select id="settings-takeout-arch" onchange="saveAppSettingsQuiet()"
+                                        class="ui-card appearance-none rounded-full pr-7 pl-3.5 py-1.5 text-xs font-extrabold outline-none cursor-pointer">
+                                    <option value="KEEP_ORIGINAL">Conserver albums, favoris et corbeille</option>
+                                    <option value="GOOGLE_ALBUM">Album « Google Photos » complet</option>
+                                    <option value="NONE">Ne rien garder (sans album)</option>
+                                </select>
+                                <svg class="w-3.5 h-3.5 opacity-65 pointer-events-none absolute right-2.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                            </div>
+                        </div>
+
+                        <div class="ui-pill rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div class="min-w-0 space-y-0.5">
+                                <div class="text-xs font-extrabold">Emplacement des médias d'albums sur le disque</div>
+                                <p class="text-[11px] opacity-65 leading-snug"><strong>Albums uniquement</strong> range dans <code class="opacity-90">Albums/Nom/</code> (évite les doublons) ; <strong>Année / Mois</strong> classe tout par date ; <strong>Les deux</strong> conserve l'album et l'année sans perte.</p>
+                            </div>
+                            <div class="relative flex items-center shrink-0">
+                                <select id="settings-takeout-album-copy-mode" onchange="saveAppSettingsQuiet()"
+                                        class="ui-card appearance-none rounded-full pr-7 pl-3.5 py-1.5 text-xs font-extrabold outline-none cursor-pointer">
+                                    <option value="ALBUMS_ONLY">Albums uniquement (par défaut)</option>
+                                    <option value="YEAR_ONLY">Année / Mois uniquement</option>
+                                    <option value="BOTH">Les deux (Année/Mois + Albums)</option>
+                                </select>
+                                <svg class="w-3.5 h-3.5 opacity-65 pointer-events-none absolute right-2.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                            </div>
+                        </div>
+
+                        <label class="ui-pill hover:bg-[var(--bg-hover)] rounded-2xl px-4 py-3 flex items-center justify-between gap-3 cursor-pointer select-none transition">
+                            <div class="min-w-0 space-y-0.5">
+                                <div class="text-xs font-extrabold">Fusion automatique des exemplaires identiques (albums / favoris)</div>
+                                <p class="text-[11px] opacity-65 leading-snug">Regroupe avant copie les fichiers identiques présents à la fois dans les dossiers d'années, les albums et les favoris pour éviter les doublons inutiles.</p>
+                            </div>
+                            <input id="settings-takeout-auto-merge" type="checkbox" checked onchange="saveAppSettingsQuiet()"
+                                   class="w-4 h-4 accent-[var(--accent)] shrink-0 cursor-pointer"/>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Carte 2 : Dates, fuseaux horaires et ExifTool -->
+                <div class="ui-card rounded-3xl p-5 shadow-sm space-y-3.5">
+                    <div>
+                        <h3 class="text-sm font-extrabold leading-tight">2. Dates, fuseaux horaires &amp; métadonnées EXIF</h3>
+                        <p class="text-[11px] opacity-65">Google Takeout stocke les dates et lieux dans des fichiers <code class="opacity-90">.json</code> séparés. Phototo les réinjecte proprement dans vos médias.</p>
+                    </div>
+
+                    <div class="space-y-2.5">
+                        <label class="ui-pill hover:bg-[var(--bg-hover)] rounded-2xl px-4 py-3 flex items-center justify-between gap-3 cursor-pointer select-none transition">
+                            <div class="min-w-0 space-y-0.5">
+                                <div class="text-xs font-extrabold">Corriger automatiquement les métadonnées (EXIF / JSON)</div>
+                                <p class="text-[11px] opacity-65 leading-snug">Restaure la date de prise de vue, le GPS, la description et les favoris à partir des fichiers JSON Takeout.</p>
+                            </div>
+                            <input id="settings-takeout-fix-meta" type="checkbox" checked onchange="saveAppSettingsQuiet()"
+                                   class="w-4 h-4 accent-[var(--accent)] shrink-0 cursor-pointer"/>
+                        </label>
+
+                        <div class="ui-pill rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div class="min-w-0 space-y-0.5">
+                                <div class="text-xs font-extrabold">Calcul du fuseau horaire</div>
+                                <p class="text-[11px] opacity-65 leading-snug">Utilise le fuseau du lieu GPS de la photo (recommandé en voyage), celui configuré dans l'application, ou conserve l'heure UTC brute.</p>
+                            </div>
+                            <div class="relative flex items-center shrink-0">
+                                <select id="settings-takeout-gps-tz" onchange="saveAppSettingsQuiet()"
+                                        class="ui-card appearance-none rounded-full pr-7 pl-3.5 py-1.5 text-xs font-extrabold outline-none cursor-pointer">
+                                    <option value="GPS_OR_SETTINGS">Selon GPS, sinon paramètres</option>
+                                    <option value="SETTINGS_ONLY">Paramètres uniquement</option>
+                                    <option value="UTC">Garder l'heure UTC</option>
+                                </select>
+                                <svg class="w-3.5 h-3.5 opacity-65 pointer-events-none absolute right-2.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                            </div>
+                        </div>
+
+                        <!-- Moteur ExifTool -->
+                        <div id="settings-exiftool-row" class="ui-pill rounded-2xl px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+                            <div class="min-w-0 space-y-0.5">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <span class="text-xs font-extrabold shrink-0">Moteur ExifTool</span>
+                                    <span id="settings-exiftool-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white/10 shrink-0">Vérification…</span>
+                                    <span id="settings-exiftool-detail" class="text-[11px] opacity-60 truncate"></span>
+                                </div>
+                                <p class="text-[11px] opacity-65 leading-snug">Outil local indispensable pour écrire sans perte les dates et coordonnées GPS dans photos et vidéos.</p>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button" onclick="loadExifToolStatus(true)"
+                                        class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3 py-1 text-[11px] font-bold cursor-pointer transition">
+                                    Vérifier
+                                </button>
+                                <button id="settings-exiftool-install-btn" type="button" onclick="installExifToolNow(false)"
+                                        class="hidden plum-btn rounded-full px-3.5 py-1 text-[11px] font-bold shadow-sm cursor-pointer transition">
+                                    Installer
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Carte 3 : Archives .zip et dossier tampon -->
+                <div class="ui-card rounded-3xl p-5 shadow-sm space-y-3.5">
+                    <div>
+                        <h3 class="text-sm font-extrabold leading-tight">3. Décompression des archives .zip</h3>
+                        <p class="text-[11px] opacity-65">Réglages utilisés lorsque vous importez directement des archives Google Takeout compressées.</p>
+                    </div>
+
+                    <div class="space-y-2.5">
+                        <div class="ui-pill rounded-2xl px-4 py-3 space-y-2">
+                            <div class="space-y-0.5">
+                                <label for="settings-takeout-dir" class="text-xs font-extrabold block">Dossier tampon temporaire (.zip)</label>
+                                <p class="text-[11px] opacity-65 leading-snug">Emplacement provisoire utilisé pour extraire les archives (privilégiez un SSD rapide si votre bibliothèque est sur disque externe ou NAS).</p>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <input id="settings-takeout-dir" type="text" onchange="saveAppSettingsQuiet()"
+                                       placeholder="Par défaut (Phototo/data/temp/takeout)"
+                                       class="ui-card flex-1 min-w-0 rounded-full px-3.5 py-1.5 text-[11px] font-semibold outline-none"/>
+                                <button type="button" onclick="browseTakeoutExtractDir()"
+                                        class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3 py-1.5 text-[11px] font-bold shrink-0 cursor-pointer transition">
+                                    Parcourir
+                                </button>
+                                <button type="button" onclick="clearTakeoutExtractDir()" title="Réinitialiser par défaut"
+                                        class="ui-card hover:bg-rose-500/20 hover:text-rose-400 rounded-full w-7 h-7 flex items-center justify-center text-[10px] font-extrabold shrink-0 cursor-pointer transition">
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
+
+                        <label class="ui-pill hover:bg-[var(--bg-hover)] rounded-2xl px-4 py-3 flex items-center justify-between gap-3 cursor-pointer select-none transition">
+                            <div class="min-w-0 space-y-0.5">
+                                <div class="text-xs font-extrabold">Supprimer les .zip d'origine après extraction réussie</div>
+                                <p class="text-[11px] opacity-65 leading-snug">Libère l'espace disque automatiquement une fois les médias classés et vérifiés dans la bibliothèque.</p>
+                            </div>
+                            <input id="settings-takeout-del-zips" type="checkbox" onchange="saveAppSettingsQuiet()"
+                                   class="w-4 h-4 accent-[var(--accent)] shrink-0 cursor-pointer"/>
+                        </label>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- SOUS-PAGE : PERFORMANCE & MATÉRIEL -->
+        <div id="settings-subpage-hardware" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 min-h-[44px]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button id="btn-back-from-hardware" type="button" onclick="openSettingsSubpage('hub')"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span>Paramètres</span>
+                    </button>
+                    <h2 class="text-2xl font-extrabold tracking-tight leading-none truncate">Performance &amp; Matériel</h2>
+                </div>
+                <button type="button" onclick="loadHardwareInfo(true)" class="ui-card hover:bg-[var(--bg-hover)] px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer transition">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    <span>Re-détecter</span>
+                </button>
+            </div>
+
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3.5">
+                <div class="flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-extrabold leading-tight">Configuration &amp; Puissance</h3>
+                        <p class="text-[11px] opacity-60">Spécifications détectées, moteur d'accélération matérielle et profil de puissance.</p>
+                    </div>
+                </div>
+
+                <div id="hardware-specs-box" class="ui-pill rounded-2xl p-3.5 text-xs opacity-75">
+                    Analyse de la configuration matérielle...
+                </div>
+
+                <div class="ui-pill rounded-2xl px-3.5 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                    <span class="text-xs font-bold">Accélération matérielle</span>
+                    <div class="flex flex-wrap items-center gap-1 p-1 rounded-full ui-card">
+                        <button id="gpu-btn-auto" onclick="selectGpuPill('auto')" class="rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">Auto</button>
+                        <button id="gpu-btn-cuda" onclick="selectGpuPill('cuda')" class="rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">NVIDIA (CUDA)</button>
+                        <button id="gpu-btn-directml" onclick="selectGpuPill('directml')" class="rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">AMD (DirectML)</button>
+                        <button id="gpu-btn-cpu" onclick="selectGpuPill('cpu')" class="rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">CPU</button>
+                    </div>
+                </div>
+
+                <div class="ui-pill rounded-2xl px-3.5 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="text-xs font-bold">Puissance d'utilisation</div>
+                        <div class="text-[11px] opacity-60">Ajuste le nombre de cœurs CPU, threads et taille des lots utilisés par Phototo.</div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1 p-1 rounded-full ui-card shrink-0">
+                        <button id="perf-btn-eco" type="button" onclick="selectPerfProfilePill('eco')" title="Faible charge CPU/RAM pour utiliser le PC confortablement en parallèle" class="rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">Éco</button>
+                        <button id="perf-btn-balanced" type="button" onclick="selectPerfProfilePill('balanced')" title="Bon compromis vitesse / réactivité du système" class="rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">Équilibrée</button>
+                        <button id="perf-btn-max" type="button" onclick="selectPerfProfilePill('max')" title="Exploite au maximum le CPU, le GPU et la RAM pour les gros traitements" class="rounded-full px-3 py-1 text-[11px] font-bold transition cursor-pointer">Maximale</button>
+                    </div>
+                </div>
+
+                <!-- Moteur FFmpeg (édition / découpe vidéo) -->
+                <div id="settings-ffmpeg-row" class="ui-pill rounded-2xl px-3.5 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-xs font-bold shrink-0">Moteur FFmpeg (vidéo)</span>
+                        <span id="settings-ffmpeg-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white/10 shrink-0">Vérification…</span>
+                        <span id="settings-ffmpeg-detail" class="text-[11px] opacity-60 truncate"></span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="loadFFmpegStatus(true)"
+                                class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3 py-1 text-[11px] font-bold cursor-pointer transition">
+                            Vérifier
+                        </button>
+                        <button id="settings-ffmpeg-install-btn" type="button" onclick="installFFmpegNow(false)"
+                                class="hidden plum-btn rounded-full px-3.5 py-1 text-[11px] font-bold shadow-sm cursor-pointer transition">
+                            Installer FFmpeg
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- SOUS-PAGE : INTELLIGENCE ARTIFICIELLE LOCALE -->
+        <div id="settings-subpage-ai" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 min-h-[44px]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button id="btn-back-from-ai" type="button" onclick="openSettingsSubpage('hub')"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span>Paramètres</span>
+                    </button>
+                    <h2 class="text-2xl font-extrabold tracking-tight leading-none truncate">Intelligence Artificielle Locale</h2>
+                </div>
+            </div>
+
+            <section id="settings-ai-section" class="ui-card rounded-3xl p-5 shadow-sm space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4z"/><path d="M6 10v1a6 6 0 0 0 12 0v-1"/><path d="M12 17v5"/><path d="M8 22h8"/></svg>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-extrabold leading-tight">Modèles locaux</h3>
+                            <p class="text-[11px] opacity-60">Installez, vérifiez ou mettez à jour les modèles exécutés 100 % en local.</p>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" onclick="loadAiModulesStatus()" class="ui-pill hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition">Actualiser</button>
+                        <button id="ai-check-updates-btn" type="button" onclick="checkAiUpdates()" class="ui-pill hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition">Vérifier MÀJ</button>
+                        <button type="button" onclick="runAiModuleAction('all', 'verify')" class="ui-pill hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer transition">Tout vérifier</button>
+                        <button type="button" onclick="runAiModuleAction('all', 'install')" class="plum-btn px-3.5 py-1.5 rounded-full text-[11px] font-bold shadow-sm cursor-pointer transition">Tout installer</button>
+                    </div>
+                </div>
+
+                <div id="ai-summary-bar" class="hidden rounded-2xl ui-pill px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"></div>
+
+                <div id="ai-modules-list" class="grid grid-cols-1 gap-3">
+                    <div class="ui-pill rounded-2xl p-4 text-xs opacity-60">Chargement de l'état des modules IA...</div>
+                </div>
+
+                <!-- Journal en direct des opérations IA -->
+                <div id="ai-task-log-box" class="hidden rounded-2xl bg-black/80 text-emerald-300 p-4 space-y-2">
+                    <div class="flex items-center justify-between text-xs font-bold">
+                        <span id="ai-task-status-label">Opération...</span>
+                        <button type="button" onclick="document.getElementById('ai-task-log-box').classList.add('hidden')" class="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+                    </div>
+                    <pre id="ai-task-log-content" class="text-[11px] font-mono max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed opacity-90"></pre>
+                </div>
+            </section>
+        </div>
+
+        <!-- SOUS-PAGE : MAINTENANCE & SAUVEGARDE -->
+        <div id="settings-subpage-maintenance" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 min-h-[44px]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button id="btn-back-from-maintenance" type="button" onclick="openSettingsSubpage('hub')"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span>Paramètres</span>
+                    </button>
+                    <h2 class="text-2xl font-extrabold tracking-tight leading-none truncate">Maintenance &amp; Sauvegarde</h2>
+                </div>
+            </div>
+
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3.5">
+                <div class="flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-extrabold leading-tight">Base SQLite &amp; Entrées orphelines</h3>
+                        <p class="text-[11px] opacity-60">Nettoyage des entrées absentes du disque et sauvegarde manuelle de la base de données.</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button onclick="pruneMissingFiles()" class="ui-pill hover:bg-[var(--bg-hover)] rounded-2xl px-4 py-2.5 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition">
+                        <svg class="w-3.5 h-3.5 opacity-80" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                        <span>Nettoyer les entrées absentes</span>
+                    </button>
+                    <button onclick="backupDatabaseNow()" class="ui-pill hover:bg-[var(--bg-hover)] rounded-2xl px-4 py-2.5 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition">
+                        <svg class="w-3.5 h-3.5 opacity-80" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                        <span>Sauvegarder la base de données</span>
+                    </button>
+                </div>
+                <div id="backup-result-msg" class="text-xs font-mono opacity-80 hidden"></div>
+            </section>
+        </div>
+
+        <textarea id="settings-scanned-folders" class="hidden"></textarea>
+    </div>
+
+    <!-- ==================== VUE 11 : ACTIVITÉS (HUB & SOUS-PAGES DÉDIÉES) ==================== -->

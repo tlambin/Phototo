@@ -1,6 +1,7 @@
 import os
 import sys
 import shutil
+import importlib.util
 import subprocess
 from pathlib import Path
 
@@ -85,10 +86,9 @@ def check_python_packages() -> bool:
             all_ok = False
 
     for mod_name, label in optional:
-        try:
-            __import__(mod_name)
+        if importlib.util.find_spec(mod_name) is not None:
             ok(f"{label}")
-        except ImportError:
+        else:
             warn(f"Module optionnel absent : {label} (`{mod_name}` — installable depuis Paramètres > Modules IA)")
 
     # Test de Tkinter pour les boîtes de dialogue "Parcourir..."

@@ -547,7 +547,7 @@ async function renamePerson(pid, newName) {
 }
 
 async function mergeSelectedPersons() {
-    const name = prompt("Nom de la personne :", "");
+    const name = await showAppPrompt("Nom de la personne :", "", { title: 'Fusionner les personnes', placeholder: 'Nom de la personne...' });
     if (name === null) return;
     const res = await fetch('/api/persons/merge', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person_ids:Array.from(selectedPersonIds), target_name:name})});
     if (!res.ok) {
@@ -787,7 +787,7 @@ async function syncExifNow() {
         return;
     }
     const d = await res.json();
-    alert(`${d.synced_photos} fichiers synchronisés dans l'EXIF/XMP.`);
+    showAppToast(`${d.synced_photos} fichiers synchronisés dans l'EXIF/XMP.`, 'success');
 }
 
 // ==================== LIEUX ====================
