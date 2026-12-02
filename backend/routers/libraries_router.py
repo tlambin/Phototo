@@ -19,6 +19,7 @@ from library_manager import (
     register_library,
     get_library_icons_dir,
     resolve_takeout_architecture_flags,
+    resolve_takeout_album_copy_mode,
     collect_zip_files,
     get_library_tech_dir,
     load_settings,
@@ -61,6 +62,7 @@ class CreateLibraryPayload(BaseModel):
     takeout_architecture: str | None = None
     takeout_keep_structure: bool = True
     takeout_wrap_google_album: bool = False
+    takeout_album_copy_mode: str = "ALBUMS_ONLY"
     organize_by_year_month: bool = True
 
 
@@ -98,6 +100,7 @@ class AddImportSourcesPayload(BaseModel):
     takeout_architecture: str | None = None
     takeout_keep_structure: bool = True
     takeout_wrap_google_album: bool = False
+    takeout_album_copy_mode: str = "ALBUMS_ONLY"
     create_album: bool = False
     album_mode: str = "SINGLE"
     album_name: str = ""
@@ -198,16 +201,38 @@ def api_delete_library_icon(lib_name: str):
     return {"status": "ok"}
 
 
+def _invalidate_all_library_caches() -> None:
+    """Vide tous les caches en mémoire liés à la bibliothèque active lors d'un changement/fusion/suppression."""
+    _INITIALIZED_DBS.clear()
+    fusion._DIR_JSON_CACHE.clear()
+    fusion._MIRROR_DIRS_CACHE.clear()
+    fusion._GLOBAL_JSON_INDEX_CACHE.clear()
+    fusion._GLOBAL_JSON_PREFIX_INDEX_CACHE.clear()
+    fusion._JSON_FIELDS_CACHE.clear()
+    try:
+        from database import invalidate_library_query_caches
+        invalidate_library_query_caches()
+    except Exception:
+        pass
+    try:
+        import media_thumbnails
+        with media_thumbnails._FAILED_THUMBS_LOCK:
+            media_thumbnails._FAILED_THUMBS.clear()
+    except Exception:
+        pass
+
+
 @router.post("/api/libraries/select")
 def api_select_library(payload: dict):
     cfg = load_libraries()
     name = payload.get("name")
-    if name in cfg.get("libraries", {}):
-        cfg["active_library"] = name
-        save_libraries(cfg)
-        with STATE._lock:
-            STATE._last_new_files_sig = None
-        threading.Thread(target=notify_unadded_source_files, kwargs={"force": True}, daemon=True).start()
+    if name not in cfg.get("libraries", {}):
+        raise HTTPException(404, "Bibliothèque introuvable")
+    cfg["active_library"] = name
+    save_libraries(cfg)
+    _invalidate_all_library_caches()
+    STATE.reset_for_library_switch()
+    threading.Thread(target=notify_unadded_source_files, kwargs={"force": True}, daemon=True).start()
     return {"status": "selected", "active_library": name}
 
 
@@ -280,6 +305,12 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
 
     if payload.source_type in ("TAKEOUT_FOLDER", "TAKEOUT_ZIPS"):
         existing_paths = lib.get("source_paths", [])
+        existing_type = str(lib.get("source_type") or "").upper()
+        if existing_paths and existing_type and ((existing_type == "TAKEOUT_ZIPS") != (payload.source_type == "TAKEOUT_ZIPS")):
+            raise HTTPException(
+                400,
+                "Impossible de mélanger des archives ZIP Takeout et des dossiers dans la même bibliothèque. Créez une nouvelle bibliothèque.",
+            )
         lib["source_paths"] = list(dict.fromkeys([*existing_paths, *clean_new_paths]))
         lib["source_type"] = payload.source_type
         lib["is_takeout"] = True
@@ -293,16 +324,13 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
         })
         opts["takeout_keep_structure"] = keep_struct
         opts["takeout_wrap_google_album"] = wrap_google
+        opts["takeout_album_copy_mode"] = resolve_takeout_album_copy_mode({"takeout_album_copy_mode": payload.takeout_album_copy_mode})
         save_libraries(cfg)
         return {"status": "takeout_sources_added", "imported_count": 0}
 
-    db_path, dest_dir = get_active_db_and_dest()
-    rules_map: dict[str, SubfolderRuleItem] = {
-        os.path.normcase(str(Path(r.folder_path).resolve())): r
-        for r in payload.subfolder_rules
-    }
-
-    def _run_folder_import_job():
+    with STATE._lock:
+        if STATE.is_running:
+            raise HTTPException(409, "Une tâche ou importation est déjà en cours. Mettez-la en pause ou attendez la fin.")
         STATE.is_running = True
         STATE.status_level = "running"
         STATE.stop_requested = False
@@ -315,6 +343,13 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
         STATE.speed_text = "-- Mo/s"
         STATE.eta_text = "--:--"
 
+    db_path, dest_dir = get_active_db_and_dest()
+    rules_map: dict[str, SubfolderRuleItem] = {
+        os.path.normcase(str(Path(r.folder_path).resolve())): r
+        for r in payload.subfolder_rules
+    }
+
+    def _run_folder_import_job():
         start_ts = time.time()
         start_iso = datetime.now().isoformat(timespec="seconds")
         imported_count = 0
@@ -374,13 +409,45 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
 
             total_files = len(candidate_files)
             STATE.total_items = total_files
-            STATE.current_step = "Importation des médias en cours..."
+            STATE.current_step = "Importation des médias"
             if hasattr(STATE, "log"):
                 STATE.log(f"📂 Début de l'importation : {total_files} média(s) détecté(s).")
 
-            conn = sqlite3.connect(db_path, timeout=30.0)
-            conn.row_factory = sqlite3.Row
-            cur = conn.cursor()
+            # Copie sur disque SANS verrou SQLite ouvert, puis transactions SQLite courtes par lot de 50
+            pending_db_ops: list[tuple[str, str, int, int, str | None]] = []
+
+            def _flush_import_batch():
+                if not pending_db_ops:
+                    return
+                nonlocal imported_count, updated_count
+                conn = sqlite3.connect(db_path, timeout=30.0)
+                conn.row_factory = sqlite3.Row
+                conn.execute("PRAGMA foreign_keys=ON;")
+                try:
+                    cur = conn.cursor()
+                    for b_src, b_dest, b_mtime, b_fsize, b_alb in pending_db_ops:
+                        cur.execute(
+                            "SELECT album_name FROM processed_files WHERE source_path = ? OR dest_path = ?",
+                            (b_src, b_dest),
+                        )
+                        if cur.fetchone():
+                            cur.execute(
+                                "UPDATE processed_files SET album_name = ?, is_trashed = 0 WHERE source_path = ? OR dest_path = ?",
+                                (b_alb, b_src, b_dest),
+                            )
+                            updated_count += 1
+                        else:
+                            cur.execute("""
+                                INSERT INTO processed_files (
+                                    source_path, dest_path, status, timestamp,
+                                    file_size, album_name, is_duplicate, is_trashed, is_favorite
+                                ) VALUES (?, ?, 'ok', ?, ?, ?, 0, 0, 0)
+                            """, (b_src, b_dest, b_mtime, b_fsize, b_alb))
+                            imported_count += 1
+                    conn.commit()
+                finally:
+                    conn.close()
+                pending_db_ops.clear()
 
             for idx, (file_p, effective_album) in enumerate(candidate_files, start=1):
                 if getattr(STATE, "stop_requested", False) or not STATE.is_running:
@@ -416,7 +483,12 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
                     final_dest = target_sub / file_p.name
                     if final_dest.exists() and final_dest.resolve() != file_p.resolve():
                         stem, suf = file_p.stem, file_p.suffix
-                        final_dest = target_sub / f"{stem}_{mtime}{suf}"
+                        cand = target_sub / f"{stem}_{mtime}{suf}"
+                        idx_c = 1
+                        while cand.exists() and cand.resolve() != file_p.resolve():
+                            cand = target_sub / f"{stem}_{mtime}_{idx_c}{suf}"
+                            idx_c += 1
+                        final_dest = cand
                     if not final_dest.exists():
                         try:
                             shutil.copy2(str(file_p), str(final_dest))
@@ -428,26 +500,7 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
                             })
                             continue
 
-                cur.execute(
-                    "SELECT album_name FROM processed_files WHERE source_path = ? OR dest_path = ?",
-                    (src_str, str(final_dest))
-                )
-                existing_row = cur.fetchone()
-                if existing_row:
-                    cur.execute(
-                        "UPDATE processed_files SET album_name = ?, is_trashed = 0 WHERE source_path = ? OR dest_path = ?",
-                        (effective_album, src_str, str(final_dest))
-                    )
-                    updated_count += 1
-                else:
-                    cur.execute("""
-                        INSERT INTO processed_files (
-                            source_path, dest_path, status, timestamp,
-                            file_size, album_name, is_duplicate, is_trashed, is_favorite
-                        ) VALUES (?, ?, 'ok', ?, ?, ?, 0, 0, 0)
-                    """, (src_str, str(final_dest), mtime, fsize, effective_album))
-                    imported_count += 1
-
+                pending_db_ops.append((src_str, str(final_dest), mtime, fsize, effective_album))
                 bytes_processed += fsize
                 STATE.processed_items = idx
                 STATE.percent = int((idx / max(1, total_files)) * 100)
@@ -459,11 +512,10 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
                 eta_sec = int((elapsed / idx) * rem_items)
                 STATE.eta_text = f"{eta_sec // 60:02d}:{eta_sec % 60:02d}"
 
-                if idx % 50 == 0:
-                    conn.commit()
+                if len(pending_db_ops) >= 50:
+                    _flush_import_batch()
 
-            conn.commit()
-            conn.close()
+            _flush_import_batch()
 
             if stopped_early and not cancelled_early:
                 STATE.current_step = "En pause : Importation des médias..."
@@ -521,8 +573,14 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
             )
         finally:
             set_system_sleep_inhibit(False)
-            STATE.is_running = False
-            STATE.active_task = "IDLE"
+            try:
+                from database import invalidate_library_query_caches
+                invalidate_library_query_caches()
+            except Exception:
+                pass
+            with STATE._lock:
+                STATE.is_running = False
+                STATE.active_task = "IDLE"
 
     threading.Thread(target=_run_folder_import_job, daemon=True).start()
     return {"status": "import_started"}
@@ -562,7 +620,13 @@ def api_update_library(payload: dict):
                     except Exception:
                         pass
             old_db_name = Path(entry.get("db_path", "")).name
-            if old_db_name and (new_dest / "Phototo" / old_db_name).exists():
+            if old_db_name and (new_dest / "Phototo" / "data" / old_db_name).exists():
+                entry["db_path"] = str(new_dest / "Phototo" / "data" / old_db_name)
+            elif old_db_name and (new_dest / "Phototo" / "données" / old_db_name).exists():
+                entry["db_path"] = str(new_dest / "Phototo" / "données" / old_db_name)
+            elif old_db_name and (new_dest / "Phototo" / "Données" / old_db_name).exists():
+                entry["db_path"] = str(new_dest / "Phototo" / "Données" / old_db_name)
+            elif old_db_name and (new_dest / "Phototo" / old_db_name).exists():
                 entry["db_path"] = str(new_dest / "Phototo" / old_db_name)
 
             db_p = Path(entry["db_path"])
@@ -595,7 +659,8 @@ def api_update_library(payload: dict):
     if cfg.get("active_library") == orig_name:
         cfg["active_library"] = new_name
     save_libraries(cfg)
-    _INITIALIZED_DBS.clear()
+    _invalidate_all_library_caches()
+    STATE.reset_for_library_switch()
     return {"status": "updated", "active_library": cfg.get("active_library")}
 
 
@@ -638,6 +703,9 @@ def api_remove_library_source(payload: RemoveLibrarySourcePayload):
     rem_clean = str(Path(payload.remove_source.strip()))
     rem_norm = rem_clean.rstrip("\\/").lower()
     existing = [str(Path(p)) for p in (entry.get("source_paths") or []) if str(p).strip()]
+    existing_norms = {p.rstrip("\\/").lower() for p in existing}
+    if rem_norm not in existing_norms:
+        raise HTTPException(400, "Source introuvable dans cette bibliothèque.")
     remaining = [p for p in existing if p.rstrip("\\/").lower() != rem_norm]
 
     target_clean = str(Path(payload.target_source.strip())) if payload.target_source.strip() else ""
@@ -672,33 +740,35 @@ def api_remove_library_source(payload: RemoveLibrarySourcePayload):
 
         if db_p.exists():
             conn = sqlite3.connect(db_p, timeout=30.0)
-            prefixes = [str(from_p)]
             try:
-                res_str = str(from_p.resolve())
-                if res_str not in prefixes:
-                    prefixes.append(res_str)
-            except OSError:
-                pass
-            new_prefix = str(to_p)
-            for old_prefix in prefixes:
-                conn.execute(
-                    "UPDATE processed_files SET dest_path = REPLACE(dest_path, ?, ?), source_path = REPLACE(source_path, ?, ?), original_dest_path = REPLACE(COALESCE(original_dest_path, ''), ?, ?)",
-                    (old_prefix, new_prefix, old_prefix, new_prefix, old_prefix, new_prefix),
-                )
-                conn.execute(
-                    "UPDATE faces SET dest_path = REPLACE(dest_path, ?, ?), source_path = REPLACE(source_path, ?, ?), thumb_path = REPLACE(COALESCE(thumb_path, ''), ?, ?)",
-                    (old_prefix, new_prefix, old_prefix, new_prefix, old_prefix, new_prefix),
-                )
-                conn.execute(
-                    "UPDATE media_categories SET source_path = REPLACE(source_path, ?, ?)",
-                    (old_prefix, new_prefix),
-                )
-                conn.execute(
-                    "UPDATE albums SET cover_path = REPLACE(COALESCE(cover_path, ''), ?, ?)",
-                    (old_prefix, new_prefix),
-                )
-            conn.commit()
-            conn.close()
+                prefixes = [str(from_p)]
+                try:
+                    res_str = str(from_p.resolve())
+                    if res_str not in prefixes:
+                        prefixes.append(res_str)
+                except OSError:
+                    pass
+                new_prefix = str(to_p)
+                for old_prefix in prefixes:
+                    conn.execute(
+                        "UPDATE processed_files SET dest_path = REPLACE(dest_path, ?, ?), source_path = REPLACE(source_path, ?, ?), original_dest_path = REPLACE(COALESCE(original_dest_path, ''), ?, ?)",
+                        (old_prefix, new_prefix, old_prefix, new_prefix, old_prefix, new_prefix),
+                    )
+                    conn.execute(
+                        "UPDATE faces SET dest_path = REPLACE(dest_path, ?, ?), source_path = REPLACE(source_path, ?, ?), thumb_path = REPLACE(COALESCE(thumb_path, ''), ?, ?)",
+                        (old_prefix, new_prefix, old_prefix, new_prefix, old_prefix, new_prefix),
+                    )
+                    conn.execute(
+                        "UPDATE media_categories SET source_path = REPLACE(source_path, ?, ?)",
+                        (old_prefix, new_prefix),
+                    )
+                    conn.execute(
+                        "UPDATE albums SET cover_path = REPLACE(COALESCE(cover_path, ''), ?, ?)",
+                        (old_prefix, new_prefix),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
 
         if old_dest.exists() and from_p.exists():
             try:
@@ -738,19 +808,52 @@ def api_delete_library(payload: DeleteLibraryPayload):
             pass
 
     if payload.delete_windows_files:
-        dest_p = Path(lib.get("dest_dir", ""))
-        db_p = Path(lib.get("db_path", ""))
-        if db_p.exists():
-            try:
-                db_p.unlink(missing_ok=True)
-            except Exception:
-                pass
-        if dest_p.exists() and dest_p.is_dir():
-            shutil.rmtree(dest_p, ignore_errors=True)
+        dest_str = str(lib.get("dest_dir") or "").strip()
+        db_str = str(lib.get("db_path") or "").strip()
+        if db_str:
+            db_p = Path(db_str)
+            if db_p.exists() and db_p.is_file():
+                try:
+                    db_p.unlink(missing_ok=True)
+                except Exception:
+                    pass
+        if dest_str:
+            dest_p = Path(dest_str)
+            if dest_p.exists() and dest_p.is_dir():
+                res_dest = dest_p.resolve()
+                res_cwd = Path.cwd().resolve()
+                res_home = Path.home().resolve()
+                other_roots = set()
+                for ol in libs.values():
+                    od = str(ol.get("dest_dir") or "").strip()
+                    if od:
+                        try:
+                            other_roots.add(Path(od).resolve())
+                        except OSError:
+                            pass
+                    for osp in (ol.get("source_paths") or []):
+                        if osp:
+                            try:
+                                other_roots.add(Path(osp).resolve())
+                            except OSError:
+                                pass
+                unsafe = (
+                    len(res_dest.parts) <= 1
+                    or res_dest == res_cwd
+                    or res_dest in res_cwd.parents
+                    or res_dest == res_home
+                    or res_dest in res_home.parents
+                    or res_dest in other_roots
+                    or any(r == res_dest or r.is_relative_to(res_dest) for r in other_roots)
+                )
+                if not unsafe:
+                    shutil.rmtree(dest_p, ignore_errors=True)
 
     remaining = list(libs.keys())
     cfg["active_library"] = remaining[0] if remaining else None
     save_libraries(cfg)
+    _invalidate_all_library_caches()
+    STATE.reset_for_library_switch()
     return {"status": "deleted", "active_library": cfg["active_library"]}
 
 
@@ -775,80 +878,311 @@ def api_merge_libraries(payload: dict):
     dst_db = Path(dst_lib["db_path"])
     duplicates_detected = 0
 
+    from database import ensure_full_library_schema
     for db_file in (src_db, dst_db):
         db_file.parent.mkdir(parents=True, exist_ok=True)
         c_init = fusion.init_db(db_file)
-        init_face_tables(c_init)
-        init_ocr_tables(c_init)
-        upgrade_db_for_clip_and_gps(c_init)
-        upgrade_db_for_video_similarity(c_init)
-        c_init.commit()
-        c_init.close()
+        try:
+            ensure_full_library_schema(c_init)
+        finally:
+            c_init.close()
 
     if src_db.exists() and dst_db.exists() and src_db.resolve() != dst_db.resolve():
         conn = sqlite3.connect(dst_db, timeout=30.0)
         conn.row_factory = sqlite3.Row
-        cur = conn.cursor()
-
-        cur.execute("ATTACH DATABASE ? AS src_db", (str(src_db.resolve()),))
-
-        if not fast_merge:
-            cur.execute("""
-                SELECT COUNT(*) FROM src_db.processed_files s
-                WHERE EXISTS (
-                    SELECT 1 FROM main.processed_files m
-                    WHERE m.source_path = s.source_path
-                       OR (s.blake3_hash IS NOT NULL AND m.blake3_hash = s.blake3_hash)
-                )
-            """)
-            duplicates_detected = cur.fetchone()[0] or 0
-
-        cur.execute("PRAGMA main.table_info(processed_files)")
-        main_cols = [r["name"] for r in cur.fetchall()]
-        cur.execute("PRAGMA src_db.table_info(processed_files)")
-        src_cols = {r["name"] for r in cur.fetchall()}
-
-        common_cols = [c for c in main_cols if c in src_cols]
-        if common_cols:
-            cols_sql = ", ".join(common_cols)
-            cur.execute(
-                f"INSERT OR IGNORE INTO main.processed_files ({cols_sql}) "
-                f"SELECT {cols_sql} FROM src_db.processed_files"
-            )
-
+        conn.execute("PRAGMA foreign_keys=ON;")
+        attached = False
         try:
-            cur.execute("PRAGMA main.table_info(ocr_results)")
-            main_ocr_cols = [r["name"] for r in cur.fetchall()]
-            cur.execute("PRAGMA src_db.table_info(ocr_results)")
-            src_ocr_cols = {r["name"] for r in cur.fetchall()}
-            common_ocr = [c for c in main_ocr_cols if c in src_ocr_cols]
-            if common_ocr:
-                ocr_sql = ", ".join(common_ocr)
+            cur = conn.cursor()
+
+            cur.execute("ATTACH DATABASE ? AS src_db", (str(src_db.resolve()),))
+            attached = True
+
+            if not fast_merge:
+                cur.execute("""
+                    SELECT COUNT(*) FROM src_db.processed_files s
+                    WHERE EXISTS (
+                        SELECT 1 FROM main.processed_files m
+                        WHERE m.source_path = s.source_path
+                           OR (s.blake3_hash IS NOT NULL AND m.blake3_hash = s.blake3_hash)
+                    )
+                """)
+                duplicates_detected = cur.fetchone()[0] or 0
+
+            cur.execute("PRAGMA main.table_info(processed_files)")
+            main_cols = [r["name"] for r in cur.fetchall()]
+            cur.execute("PRAGMA src_db.table_info(processed_files)")
+            src_cols = {r["name"] for r in cur.fetchall()}
+
+            common_cols = [c for c in main_cols if c in src_cols]
+            if common_cols:
+                cols_sql = ", ".join(common_cols)
                 cur.execute(
-                    f"INSERT OR IGNORE INTO main.ocr_results ({ocr_sql}) "
-                    f"SELECT {ocr_sql} FROM src_db.ocr_results"
+                    f"INSERT OR IGNORE INTO main.processed_files ({cols_sql}) "
+                    f"SELECT {cols_sql} FROM src_db.processed_files"
                 )
-        except Exception:
-            pass
 
-        conn.commit()
-        cur.execute("DETACH DATABASE src_db")
+            src_tables = {r[0] for r in cur.execute("SELECT name FROM src_db.sqlite_master WHERE type='table'").fetchall()}
+            main_tables = {r[0] for r in cur.execute("SELECT name FROM main.sqlite_master WHERE type='table'").fetchall()}
 
-        if not fast_merge:
-            cur.execute("""
-                SELECT blake3_hash, COUNT(*) as cnt
-                FROM processed_files
-                WHERE is_duplicate = 0 AND is_trashed = 0 AND blake3_hash IS NOT NULL
-                GROUP BY blake3_hash HAVING cnt > 1
-            """)
-            for r in cur.fetchall():
-                duplicates_detected += (r["cnt"] - 1)
-        conn.close()
+            def _migrate_simple_table(tbl_name: str) -> None:
+                if tbl_name not in src_tables or tbl_name not in main_tables:
+                    return
+                m_cols = [r["name"] for r in cur.execute(f"PRAGMA main.table_info({tbl_name})").fetchall()]
+                s_cols = {r["name"] for r in cur.execute(f"PRAGMA src_db.table_info({tbl_name})").fetchall()}
+                c_cols = [c for c in m_cols if c in s_cols]
+                if c_cols:
+                    cs = ", ".join(c_cols)
+                    cur.execute(f"INSERT OR IGNORE INTO main.{tbl_name} ({cs}) SELECT {cs} FROM src_db.{tbl_name}")
+
+            # 1. OCR + FTS
+            _migrate_simple_table("ocr_results")
+            if "ocr_fts" in src_tables and "ocr_fts" in main_tables:
+                try:
+                    existing_fts = {r[0] for r in cur.execute("SELECT source_path FROM main.ocr_fts").fetchall()}
+                    for orow in cur.execute("SELECT source_path, dest_path, full_text FROM src_db.ocr_fts").fetchall():
+                        if orow["source_path"] not in existing_fts:
+                            cur.execute(
+                                "INSERT INTO main.ocr_fts (source_path, dest_path, full_text) VALUES (?, ?, ?)",
+                                (orow["source_path"], orow["dest_path"], orow["full_text"]),
+                            )
+                except Exception:
+                    pass
+
+            # 2. Personnes & Visages (avec remapping d'ID + vignettes)
+            if "persons" in src_tables and "persons" in main_tables and "faces" in src_tables and "faces" in main_tables:
+                pid_map: dict[int, int] = {}
+                existing_named: dict[str, int] = {
+                    str(r["name"]).strip().lower(): int(r["person_id"])
+                    for r in cur.execute(
+                        "SELECT person_id, name FROM main.persons WHERE name IS NOT NULL AND TRIM(name) != '' AND LOWER(TRIM(name)) != 'inconnu'"
+                    ).fetchall()
+                }
+                src_persons = cur.execute(
+                    "SELECT person_id, name, cover_face_id, face_count, min_timestamp, max_timestamp, centroid_embedding FROM src_db.persons"
+                ).fetchall()
+                pending_cover_remap: list[tuple[int, int]] = []
+                for sp in src_persons:
+                    sp_id = int(sp["person_id"])
+                    pname = str(sp["name"] or "Inconnu").strip() or "Inconnu"
+                    pkey = pname.lower()
+                    if pkey != "inconnu" and pkey in existing_named:
+                        pid_map[sp_id] = existing_named[pkey]
+                    else:
+                        cur.execute(
+                            "INSERT INTO main.persons (name, cover_face_id, face_count, min_timestamp, max_timestamp, centroid_embedding) VALUES (?, NULL, ?, ?, ?, ?)",
+                            (pname, sp["face_count"] or 0, sp["min_timestamp"], sp["max_timestamp"], sp["centroid_embedding"]),
+                        )
+                        new_pid = int(cur.lastrowid)
+                        pid_map[sp_id] = new_pid
+                        if pkey != "inconnu":
+                            existing_named[pkey] = new_pid
+                        if sp["cover_face_id"] is not None:
+                            pending_cover_remap.append((new_pid, int(sp["cover_face_id"])))
+
+                existing_face_keys = {
+                    (r["source_path"] or "", r["bbox"] or "")
+                    for r in cur.execute("SELECT source_path, bbox FROM main.faces").fetchall()
+                }
+                fid_map: dict[int, int] = {}
+                dst_thumbs_dir = get_library_tech_dir(Path(dst_lib["dest_dir"]), "data/thumbnails/faces")
+                for sf in cur.execute(
+                    "SELECT face_id, source_path, dest_path, timestamp, bbox, det_score, embedding, thumb_path, person_id, exif_synced_name FROM src_db.faces"
+                ).fetchall():
+                    fkey = (sf["source_path"] or "", sf["bbox"] or "")
+                    if fkey in existing_face_keys and sf["source_path"]:
+                        continue
+                    mapped_pid = pid_map.get(int(sf["person_id"])) if sf["person_id"] is not None else None
+                    tp = sf["thumb_path"] or ""
+                    if tp and Path(tp).is_file():
+                        try:
+                            dst_thumbs_dir.mkdir(parents=True, exist_ok=True)
+                            target_tp = dst_thumbs_dir / Path(tp).name
+                            if not target_tp.exists():
+                                shutil.copy2(tp, target_tp)
+                            tp = str(target_tp)
+                        except Exception:
+                            pass
+                    cur.execute(
+                        "INSERT INTO main.faces (source_path, dest_path, timestamp, bbox, det_score, embedding, thumb_path, person_id, exif_synced_name) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (sf["source_path"], sf["dest_path"], sf["timestamp"], sf["bbox"], sf["det_score"], sf["embedding"], tp, mapped_pid, sf["exif_synced_name"]),
+                    )
+                    fid_map[int(sf["face_id"])] = int(cur.lastrowid)
+                    existing_face_keys.add(fkey)
+
+                for new_pid, old_cov in pending_cover_remap:
+                    mapped_cov = fid_map.get(old_cov)
+                    if mapped_cov is not None:
+                        cur.execute("UPDATE main.persons SET cover_face_id = ? WHERE person_id = ?", (mapped_cov, new_pid))
+
+                for dpid in set(pid_map.values()):
+                    cnt_r = cur.execute(
+                        "SELECT COUNT(*), MIN(NULLIF(timestamp, 0)), MAX(timestamp), MAX(face_id) FROM main.faces WHERE person_id = ?",
+                        (dpid,),
+                    ).fetchone()
+                    cnt = int(cnt_r[0] or 0) if cnt_r else 0
+                    if cnt <= 0:
+                        cur.execute("DELETE FROM main.persons WHERE person_id = ?", (dpid,))
+                    else:
+                        cur.execute(
+                            "UPDATE main.persons SET face_count = ?, min_timestamp = COALESCE(?, min_timestamp), max_timestamp = COALESCE(?, max_timestamp), cover_face_id = COALESCE(cover_face_id, ?) WHERE person_id = ?",
+                            (cnt, cnt_r[1], cnt_r[2], cnt_r[3], dpid),
+                        )
+
+            # 3. face_name_hints
+            if "face_name_hints" in src_tables and "face_name_hints" in main_tables:
+                existing_h = {
+                    (r["source_path"], r["bbox"] or "", r["person_name"])
+                    for r in cur.execute("SELECT source_path, bbox, person_name FROM main.face_name_hints").fetchall()
+                }
+                for hr in cur.execute("SELECT source_path, bbox, person_name FROM src_db.face_name_hints").fetchall():
+                    hk = (hr["source_path"], hr["bbox"] or "", hr["person_name"])
+                    if hk not in existing_h:
+                        cur.execute("INSERT INTO main.face_name_hints (source_path, bbox, person_name) VALUES (?, ?, ?)", hk)
+                        existing_h.add(hk)
+
+            # 4. Albums (hiérarchie préservée par tri full_path + ordre/personnes auto/album_items)
+            if "albums" in src_tables and "albums" in main_tables:
+                src_alb_cols = {r[1] for r in cur.execute("PRAGMA table_info(albums)", ()).fetchall()}
+                try:
+                    src_alb_cols = {r[1] for r in cur.execute("PRAGMA table_info(src_db.albums)").fetchall()}
+                except Exception:
+                    pass
+                dst_alb_by_fp = {
+                    r["full_path"]: int(r["album_id"])
+                    for r in cur.execute("SELECT album_id, full_path FROM main.albums").fetchall()
+                }
+                src_alb_id_map: dict[int, int] = {}
+                sel_extra_a = ", sort_order, auto_person_ids" if ("sort_order" in src_alb_cols and "auto_person_ids" in src_alb_cols) else ""
+                for ar in cur.execute(f"SELECT album_id, name, full_path, cover_path, source_dir{sel_extra_a} FROM src_db.albums ORDER BY full_path ASC").fetchall():
+                    fp = ar["full_path"]
+                    a_sort = int(ar["sort_order"] or 0) if "sort_order" in ar.keys() else 0
+                    a_auto_pids = ar["auto_person_ids"] if "auto_person_ids" in ar.keys() else "[]"
+                    if fp in dst_alb_by_fp:
+                        tid = dst_alb_by_fp[fp]
+                        src_alb_id_map[int(ar["album_id"])] = tid
+                        if ar["cover_path"]:
+                            cur.execute("UPDATE main.albums SET cover_path = COALESCE(cover_path, ?) WHERE album_id = ?", (ar["cover_path"], tid))
+                        continue
+                    parent_fp = fp.rsplit("/", 1)[0] if "/" in fp else None
+                    parent_id = dst_alb_by_fp.get(parent_fp) if parent_fp else None
+                    cur.execute(
+                        "INSERT INTO main.albums (name, full_path, parent_id, cover_path, source_dir, sort_order, auto_person_ids) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (ar["name"], fp, parent_id, ar["cover_path"], ar["source_dir"], a_sort, a_auto_pids or "[]"),
+                    )
+                    tid = int(cur.lastrowid)
+                    dst_alb_by_fp[fp] = tid
+                    src_alb_id_map[int(ar["album_id"])] = tid
+                if "album_items" in src_tables and "album_items" in main_tables:
+                    for air in cur.execute("SELECT album_id, source_path, sort_index FROM src_db.album_items").fetchall():
+                        tid = src_alb_id_map.get(int(air["album_id"]))
+                        if tid is not None:
+                            cur.execute(
+                                "INSERT OR IGNORE INTO main.album_items (album_id, source_path, sort_index) VALUES (?, ?, ?)",
+                                (tid, air["source_path"], int(air["sort_index"] or 0)),
+                            )
+
+            # 5. Smart categories & media_categories (avec parent_id / sort_order)
+            if "smart_categories" in src_tables and "smart_categories" in main_tables:
+                dst_cats = {
+                    str(r["name"]).strip().lower(): int(r["category_id"])
+                    for r in cur.execute("SELECT category_id, name FROM main.smart_categories").fetchall()
+                }
+                src_cats = [dict(r) for r in cur.execute("SELECT * FROM src_db.smart_categories ORDER BY COALESCE(parent_id, 0) ASC, category_id ASC").fetchall()]
+                cat_map: dict[int, int] = {}
+                for cr in src_cats:
+                    ck = str(cr.get("name") or "").strip().lower()
+                    if not ck:
+                        continue
+                    old_pid = cr.get("parent_id")
+                    new_pid = cat_map.get(int(old_pid)) if old_pid is not None else None
+                    if ck in dst_cats:
+                        cat_map[int(cr["category_id"])] = dst_cats[ck]
+                    else:
+                        cur.execute(
+                            "INSERT INTO main.smart_categories (name, prompt, prompt_en, source, parent_id, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
+                            (cr["name"], cr["prompt"], cr.get("prompt_en"), cr.get("source", "MANUAL"), new_pid, int(cr.get("sort_order") or 0)),
+                        )
+                        ncid = int(cur.lastrowid)
+                        dst_cats[ck] = ncid
+                        cat_map[int(cr["category_id"])] = ncid
+                if "media_categories" in src_tables and "media_categories" in main_tables:
+                    for mcr in cur.execute("SELECT source_path, category_id, assigned_by, score FROM src_db.media_categories").fetchall():
+                        tcid = cat_map.get(int(mcr["category_id"]))
+                        if tcid is not None:
+                            cur.execute(
+                                "INSERT OR IGNORE INTO main.media_categories (source_path, category_id, assigned_by, score) VALUES (?, ?, ?, ?)",
+                                (mcr["source_path"], tcid, mcr["assigned_by"], mcr["score"]),
+                            )
+
+            # 6. Groupes personnalisés & items
+            if "custom_groups" in src_tables and "custom_groups" in main_tables:
+                dst_grps = {
+                    (str(r["scope"]), str(r["name"])): int(r["group_id"])
+                    for r in cur.execute("SELECT group_id, scope, name FROM main.custom_groups").fetchall()
+                }
+                grp_map: dict[int, int] = {}
+                for gr in cur.execute("SELECT group_id, scope, name, color, sort_order FROM src_db.custom_groups").fetchall():
+                    gk = (str(gr["scope"]), str(gr["name"]))
+                    if gk in dst_grps:
+                        grp_map[int(gr["group_id"])] = dst_grps[gk]
+                    else:
+                        cur.execute(
+                            "INSERT INTO main.custom_groups (scope, name, color, sort_order) VALUES (?, ?, ?, ?)",
+                            (gr["scope"], gr["name"], gr["color"], gr["sort_order"]),
+                        )
+                        ngid = int(cur.lastrowid)
+                        dst_grps[gk] = ngid
+                        grp_map[int(gr["group_id"])] = ngid
+                if "custom_group_items" in src_tables and "custom_group_items" in main_tables:
+                    for gir in cur.execute("SELECT group_id, item_key, added_at FROM src_db.custom_group_items").fetchall():
+                        tgid = grp_map.get(int(gir["group_id"]))
+                        if tgid is not None:
+                            cur.execute(
+                                "INSERT OR IGNORE INTO main.custom_group_items (group_id, item_key, added_at) VALUES (?, ?, ?)",
+                                (tgid, gir["item_key"], gir["added_at"]),
+                            )
+
+            # 7. Tables auxiliaires
+            for aux_tbl in ("geocode_cache", "activity_history", "corrupted_files"):
+                if aux_tbl == "activity_history":
+                    # Évite collision d'autoincrement activity_id
+                    if "activity_history" in src_tables and "activity_history" in main_tables:
+                        m_cols = [r["name"] for r in cur.execute("PRAGMA main.table_info(activity_history)").fetchall() if r["name"] != "activity_id"]
+                        s_cols = {r["name"] for r in cur.execute("PRAGMA src_db.table_info(activity_history)").fetchall()}
+                        c_cols = [c for c in m_cols if c in s_cols]
+                        if c_cols:
+                            cs = ", ".join(c_cols)
+                            cur.execute(f"INSERT INTO main.activity_history ({cs}) SELECT {cs} FROM src_db.activity_history")
+                else:
+                    _migrate_simple_table(aux_tbl)
+
+            conn.commit()
+            cur.execute("DETACH DATABASE src_db")
+            attached = False
+
+            if not fast_merge:
+                cur.execute("""
+                    SELECT blake3_hash, COUNT(*) as cnt
+                    FROM processed_files
+                    WHERE is_duplicate = 0 AND is_trashed = 0 AND blake3_hash IS NOT NULL
+                    GROUP BY blake3_hash HAVING cnt > 1
+                """)
+                for r in cur.fetchall():
+                    duplicates_detected += (r["cnt"] - 1)
+        finally:
+            if attached:
+                try:
+                    conn.execute("DETACH DATABASE src_db")
+                except Exception:
+                    pass
+            conn.close()
 
     del libs[src_name]
     cfg["active_library"] = dst_name
     save_libraries(cfg)
-    _INITIALIZED_DBS.clear()
+    _invalidate_all_library_caches()
+    STATE.reset_for_library_switch()
     log_library_action(
         "LIBRARY_MERGE",
         "Bibliothèques fusionnées",
@@ -899,7 +1233,7 @@ def api_quick_import(payload: QuickImportPayload):
 
 
 @router.post("/api/import/upload_files")
-async def api_upload_dropped_files(files: list[UploadFile] = File(...)):
+def api_upload_dropped_files(files: list[UploadFile] = File(...)):
     _, dest_dir = get_active_db_and_dest()
     drop_dir = dest_dir / "Import_Direct"
     drop_dir.mkdir(parents=True, exist_ok=True)
@@ -908,7 +1242,18 @@ async def api_upload_dropped_files(files: list[UploadFile] = File(...)):
     for uf in files:
         if not uf.filename:
             continue
-        target = drop_dir / Path(uf.filename).name
+        safe_name = Path(uf.filename).name
+        if not safe_name or safe_name in {".", ".."}:
+            continue
+        if Path(safe_name).suffix.lower() not in MEDIA_IMPORT_EXTS:
+            continue
+        target = drop_dir / safe_name
+        if target.exists():
+            stem, suf = Path(safe_name).stem, Path(safe_name).suffix
+            idx = 1
+            while target.exists():
+                target = drop_dir / f"{stem}_{idx}{suf}"
+                idx += 1
         with open(target, "wb") as f:
             shutil.copyfileobj(uf.file, f)
         saved_paths.append(str(target))
@@ -1016,15 +1361,23 @@ def _inspect_disk_preflight(
         settings = load_settings()
         custom_dir = str(settings.get("takeout_extract_dir", "") or "").strip()
         buffer_dir = (
-            (Path(custom_dir) / "_Temp_Takeout_Buffer")
+            (Path(custom_dir) / "temp" / "takeout")
             if custom_dir
-            else get_library_tech_dir(dest_dir, "_Temp_Takeout_Buffer")
+            else get_library_tech_dir(dest_dir, "data/temp/takeout")
         )
 
     dest_anc = _existing_ancestor(dest_dir)
     buf_anc = _existing_ancestor(buffer_dir)
-    dest_free = shutil.disk_usage(dest_anc).free
-    buffer_free = shutil.disk_usage(buf_anc).free
+    try:
+        dest_free = shutil.disk_usage(dest_anc).free
+    except OSError as exc:
+        dest_free = 0
+        warnings.append(f"Disque de destination inaccessible : {exc}")
+    try:
+        buffer_free = shutil.disk_usage(buf_anc).free
+    except OSError as exc:
+        buffer_free = 0
+        warnings.append(f"Disque temporaire inaccessible : {exc}")
     same_volume = (_volume_identity(dest_dir) == _volume_identity(buffer_dir))
 
     file_count = 0
@@ -1039,10 +1392,12 @@ def _inspect_disk_preflight(
         if only_pending_zips and db_path and Path(db_path).exists():
             try:
                 conn = sqlite3.connect(db_path, timeout=10.0)
-                cur = conn.cursor()
-                for row in cur.execute("SELECT zip_path FROM extracted_zips WHERE status IN ('EXTRACTED', 'DONE')"):
-                    done_zips.add(os.path.normcase(str(Path(row[0]).resolve())))
-                conn.close()
+                try:
+                    cur = conn.cursor()
+                    for row in cur.execute("SELECT zip_path FROM extracted_zips WHERE status IN ('EXTRACTED', 'DONE')"):
+                        done_zips.add(os.path.normcase(str(Path(row[0]).resolve())))
+                finally:
+                    conn.close()
             except Exception:
                 pass
 
@@ -1070,7 +1425,7 @@ def _inspect_disk_preflight(
         # On a shared drive, extracted files in buffer + copied destination coexist briefly before zip cleanup;
         # ~1.15x uncompressed accounts for media destination + SQLite/thumbnails overhead.
         needed_dest = int(uncompressed_bytes * 1.15)
-        needed_buffer = int(largest_zip_bytes * 1.05) if largest_zip_bytes > 0 else 0
+        needed_buffer = int(uncompressed_bytes * 1.05) if uncompressed_bytes > 0 else 0
         effective_dest_needed = (needed_dest + needed_buffer) if same_volume else needed_dest
     else:
         copy_bytes = 0

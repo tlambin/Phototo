@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 import json
 import re
 import unicodedata
@@ -5,9 +6,17 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from fastapi import APIRouter
+from fastapi.responses import FileResponse, Response
 
 from database import get_active_db_and_dest, get_db
-from settings_manager import load_settings
+from offline_geo import (
+    get_admin_boundaries,
+    get_cities_in_bbox_offline,
+    get_map_tiles_cache_dir,
+    reverse_geocode_offline,
+    search_places_offline,
+)
+from settings_manager import is_online_map_enabled, load_settings
 from indexeur_semantique_gps import search_photos_by_natural_text
 
 router = APIRouter()
@@ -66,6 +75,14 @@ def _norm_txt(s: str) -> str:
     )
 
 
+def _escape_like_token(tok: str) -> str:
+    return str(tok or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _date_bounds_ts(start_dt: datetime, end_dt: datetime) -> tuple[int, int]:
+    return int(start_dt.timestamp()), int(end_dt.timestamp()) - 1
+
+
 def _search_photos_metadata(conn, query: str, limit: int = 60) -> list[dict]:
     q_raw = (query or "").strip()
     if not q_raw:
@@ -76,6 +93,7 @@ def _search_photos_metadata(conn, query: str, limit: int = 60) -> list[dict]:
     tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     has_faces = "faces" in tables and "persons" in tables
     has_ocr = "ocr_results" in tables
+    has_ocr_fts = "ocr_fts" in tables
 
     q_norm = _norm_txt(q_raw)
     tokens = [t for t in re.split(r"[\s,;]+", q_norm) if t]
@@ -85,7 +103,6 @@ def _search_photos_metadata(conn, query: str, limit: int = 60) -> list[dict]:
     where_clauses = ["pf.is_duplicate = 0", "pf.is_trashed = 0", "pf.dest_path IS NOT NULL"]
     params = []
 
-    # Détection de lieu composé (ex: "new york")
     matched_place_bbox = None
     for place_name, bbox in _PLACES_BBOX.items():
         if place_name in q_norm:
@@ -93,48 +110,73 @@ def _search_photos_metadata(conn, query: str, limit: int = 60) -> list[dict]:
             break
 
     for tok in tokens:
+        like_val = f"%{_escape_like_token(tok)}%"
         or_parts = [
-            "BASENAME(COALESCE(pf.dest_path, '')) LIKE ?",
-            "BASENAME(COALESCE(pf.source_path, '')) LIKE ?",
-            "LOWER(COALESCE(pf.album_name, '')) LIKE ?",
+            "BASENAME(COALESCE(pf.dest_path, '')) LIKE ? ESCAPE '\\'",
+            "BASENAME(COALESCE(pf.source_path, '')) LIKE ? ESCAPE '\\'",
+            "LOWER(COALESCE(pf.album_name, '')) LIKE ? ESCAPE '\\'",
         ]
-        like_val = f"%{tok}%"
         tok_params = [like_val, like_val, like_val]
 
         if has_faces:
             or_parts.append(
                 "EXISTS (SELECT 1 FROM faces f JOIN persons p ON f.person_id = p.person_id "
                 "WHERE (f.dest_path = pf.dest_path OR f.source_path = pf.source_path) "
-                "AND LOWER(COALESCE(p.name, '')) LIKE ?)"
+                "AND LOWER(COALESCE(p.name, '')) LIKE ? ESCAPE '\\')"
             )
             tok_params.append(like_val)
 
-        if has_ocr:
+        if has_ocr_fts:
+            fts_tok = re.sub(r'["*]+', "", tok).strip()
+            if fts_tok:
+                or_parts.append(
+                    "EXISTS (SELECT 1 FROM ocr_fts ofts "
+                    "WHERE (ofts.dest_path = pf.dest_path OR ofts.source_path = pf.source_path) "
+                    "AND ocr_fts MATCH ?)"
+                )
+                tok_params.append(f'"{fts_tok}"*')
+        elif has_ocr:
             or_parts.append(
                 "EXISTS (SELECT 1 FROM ocr_results o "
                 "WHERE (o.dest_path = pf.dest_path OR o.source_path = pf.source_path) "
-                "AND LOWER(COALESCE(o.full_text, '')) LIKE ?)"
+                "AND LOWER(COALESCE(o.full_text, '')) LIKE ? ESCAPE '\\')"
             )
             tok_params.append(like_val)
 
-        # Dates : YYYY-MM-DD, DD/MM/YYYY, MM/YYYY, YYYY-MM, YYYY, mois en français
+        # Dates SARGables via plages timestamp quand possibles
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", tok):
-            or_parts.append("(pf.timestamp > 0 AND strftime('%Y-%m-%d', datetime(pf.timestamp, 'unixepoch', 'localtime')) = ?)")
-            tok_params.append(tok)
+            d0 = datetime.strptime(tok, "%Y-%m-%d")
+            s_ts, e_ts = _date_bounds_ts(d0, d0 + timedelta(days=1))
+            or_parts.append("(pf.timestamp BETWEEN ? AND ?)")
+            tok_params.extend([s_ts, e_ts])
         elif re.fullmatch(r"\d{2}/\d{2}/\d{4}", tok):
-            dd, mm, yyyy = tok.split("/")
-            or_parts.append("(pf.timestamp > 0 AND strftime('%Y-%m-%d', datetime(pf.timestamp, 'unixepoch', 'localtime')) = ?)")
-            tok_params.append(f"{yyyy}-{mm}-{dd}")
+            d0 = datetime.strptime(tok, "%d/%m/%Y")
+            s_ts, e_ts = _date_bounds_ts(d0, d0 + timedelta(days=1))
+            or_parts.append("(pf.timestamp BETWEEN ? AND ?)")
+            tok_params.extend([s_ts, e_ts])
         elif re.fullmatch(r"\d{2}/\d{4}", tok):
             mm, yyyy = tok.split("/")
-            or_parts.append("(pf.timestamp > 0 AND strftime('%Y-%m', datetime(pf.timestamp, 'unixepoch', 'localtime')) = ?)")
-            tok_params.append(f"{yyyy}-{mm}")
+            y_i, m_i = int(yyyy), int(mm)
+            if 1 <= m_i <= 12:
+                d0 = datetime(y_i, m_i, 1)
+                d1 = datetime(y_i + (1 if m_i == 12 else 0), 1 if m_i == 12 else m_i + 1, 1)
+                s_ts, e_ts = _date_bounds_ts(d0, d1)
+                or_parts.append("(pf.timestamp BETWEEN ? AND ?)")
+                tok_params.extend([s_ts, e_ts])
         elif re.fullmatch(r"\d{4}-\d{2}", tok):
-            or_parts.append("(pf.timestamp > 0 AND strftime('%Y-%m', datetime(pf.timestamp, 'unixepoch', 'localtime')) = ?)")
-            tok_params.append(tok)
+            yyyy, mm = tok.split("-")
+            y_i, m_i = int(yyyy), int(mm)
+            if 1 <= m_i <= 12:
+                d0 = datetime(y_i, m_i, 1)
+                d1 = datetime(y_i + (1 if m_i == 12 else 0), 1 if m_i == 12 else m_i + 1, 1)
+                s_ts, e_ts = _date_bounds_ts(d0, d1)
+                or_parts.append("(pf.timestamp BETWEEN ? AND ?)")
+                tok_params.extend([s_ts, e_ts])
         elif re.fullmatch(r"(19|20)\d{2}", tok):
-            or_parts.append("(pf.timestamp > 0 AND strftime('%Y', datetime(pf.timestamp, 'unixepoch', 'localtime')) = ?)")
-            tok_params.append(tok)
+            y_i = int(tok)
+            s_ts, e_ts = _date_bounds_ts(datetime(y_i, 1, 1), datetime(y_i + 1, 1, 1))
+            or_parts.append("(pf.timestamp BETWEEN ? AND ?)")
+            tok_params.extend([s_ts, e_ts])
         elif tok in _MONTHS_FR:
             or_parts.append("(pf.timestamp > 0 AND strftime('%m', datetime(pf.timestamp, 'unixepoch', 'localtime')) = ?)")
             tok_params.append(_MONTHS_FR[tok])
@@ -179,19 +221,33 @@ def _search_photos_metadata(conn, query: str, limit: int = 60) -> list[dict]:
 @router.get("/api/ocr/search")
 def api_ocr_search(q: str = ""):
     conn = get_db()
-    conn.create_function("BASENAME", 1, lambda p: Path(p).name.lower() if p else "")
-    cur = conn.cursor()
-    if not q.strip():
-        cur.execute("SELECT * FROM ocr_results ORDER BY COALESCE(timestamp, 0) DESC LIMIT 48")
-    else:
-        safe_q = q.replace('"', '').strip()
-        cur.execute("""
-            SELECT r.* FROM ocr_fts f JOIN ocr_results r ON f.source_path = r.source_path
-            WHERE ocr_fts MATCH ? ORDER BY rank LIMIT 60
-        """, (f'"{safe_q}"*',))
-    results = [dict(r) for r in cur.fetchall()]
-    conn.close()
-    return {"results": results}
+    try:
+        conn.create_function("BASENAME", 1, lambda p: Path(p).name.lower() if p else "")
+        cur = conn.cursor()
+        if not q.strip():
+            cur.execute("""
+                SELECT r.* FROM ocr_results r
+                LEFT JOIN processed_files pf ON pf.source_path = r.source_path
+                WHERE COALESCE(pf.is_duplicate, 0) = 0 AND COALESCE(pf.is_trashed, 0) = 0
+                ORDER BY COALESCE(r.timestamp, 0) DESC LIMIT 48
+            """)
+            results = [dict(r) for r in cur.fetchall()]
+        else:
+            safe_q = re.sub(r'[^\w\s-]', " ", q.replace('"', " ")).strip()
+            if not safe_q:
+                return {"results": []}
+            cur.execute("""
+                SELECT r.* FROM ocr_fts f
+                JOIN ocr_results r ON f.source_path = r.source_path
+                LEFT JOIN processed_files pf ON pf.source_path = r.source_path
+                WHERE ocr_fts MATCH ?
+                  AND COALESCE(pf.is_duplicate, 0) = 0 AND COALESCE(pf.is_trashed, 0) = 0
+                ORDER BY rank LIMIT 60
+            """, (f'"{safe_q}"*',))
+            results = [dict(r) for r in cur.fetchall()]
+        return {"results": results}
+    finally:
+        conn.close()
 
 
 @router.get("/api/semantic/search")
@@ -221,34 +277,62 @@ def api_semantic_search(q: str = ""):
 
 
 @router.get("/api/map/points")
-def api_map_points():
+def api_map_points(
+    min_lat: float | None = None,
+    max_lat: float | None = None,
+    min_lon: float | None = None,
+    max_lon: float | None = None,
+    limit: int = 50000,
+):
+    safe_limit = max(1, min(100000, int(limit or 50000)))
     conn = get_db()
-    conn.create_function("BASENAME", 1, lambda p: Path(p).name.lower() if p else "")
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT source_path, dest_path, timestamp, modified_at, modified_at AS modified_ts,
-               file_size, width, height, duration_sec,
-               latitude, longitude, album_name, is_favorite, rowid AS added_id
-        FROM processed_files
-        WHERE is_duplicate = 0 AND is_trashed = 0
-          AND latitude IS NOT NULL AND longitude IS NOT NULL AND (latitude != 0.0 OR longitude != 0.0)
-    """)
-    points = [dict(r) for r in cur.fetchall()]
-
     geo_map = {}
+    total_geo = 0
     try:
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(geocode_cache)").fetchall()}
-        sel_region = "region" if "region" in cols else "'' AS region"
-        for gr in conn.execute(f"SELECT lat_key, lon_key, city, {sel_region}, country, display_label FROM geocode_cache").fetchall():
-            if gr["city"] or gr["display_label"]:
-                geo_map[(round(float(gr["lat_key"]), 2), round(float(gr["lon_key"]), 2))] = {
-                    "city": (gr["city"] or "").strip(),
-                    "region": (gr["region"] or "").strip(),
-                    "country": (gr["country"] or "").strip(),
-                    "display_label": (gr["display_label"] or gr["city"] or "").strip(),
-                }
-    except Exception:
-        geo_map = {}
+        cur = conn.cursor()
+        where_sql = """
+            is_duplicate = 0 AND is_trashed = 0
+            AND latitude IS NOT NULL AND longitude IS NOT NULL AND (latitude != 0.0 OR longitude != 0.0)
+        """
+        params: list = []
+        if None not in (min_lat, max_lat, min_lon, max_lon):
+            where_sql += " AND latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?"
+            params.extend([float(min_lat), float(max_lat), float(min_lon), float(max_lon)])
+        total_geo = int(cur.execute(f"SELECT COUNT(*) FROM processed_files WHERE {where_sql}", params).fetchone()[0] or 0)
+        cur.execute(
+            f"""
+            SELECT source_path, dest_path, timestamp, modified_at, modified_at AS modified_ts,
+                   file_size, width, height, duration_sec,
+                   latitude, longitude, album_name, is_favorite, rowid AS added_id
+            FROM processed_files
+            WHERE {where_sql}
+            ORDER BY COALESCE(timestamp, 0) DESC
+            LIMIT ?
+            """,
+            [*params, safe_limit],
+        )
+        points = [dict(r) for r in cur.fetchall()]
+
+        map_online_now = is_online_map_enabled()
+        try:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(geocode_cache)").fetchall()}
+            sel_region = "region" if "region" in cols else "'' AS region"
+            sel_source = "source" if "source" in cols else "'nominatim' AS source"
+            for gr in conn.execute(
+                f"SELECT lat_key, lon_key, city, {sel_region}, country, display_label, {sel_source} FROM geocode_cache"
+            ).fetchall():
+                row_source = (gr["source"] or "nominatim").strip().lower()
+                if map_online_now and row_source == "offline":
+                    continue
+                if gr["city"] or gr["display_label"]:
+                    geo_map[(round(float(gr["lat_key"]), 2), round(float(gr["lon_key"]), 2))] = {
+                        "city": (gr["city"] or "").strip(),
+                        "region": (gr["region"] or "").strip(),
+                        "country": (gr["country"] or "").strip(),
+                        "display_label": (gr["display_label"] or gr["city"] or "").strip(),
+                    }
+        except Exception:
+            geo_map = {}
     finally:
         conn.close()
 
@@ -286,7 +370,7 @@ def api_map_points():
             pt["place_label"] = ""
             pt["city_key"] = ""
 
-    return {"points": points, "count": len(points)}
+    return {"points": points, "count": len(points), "total_geotagged": total_geo, "truncated": total_geo > len(points)}
 
 
 def _normalize_country_cmp(name: str) -> str:
@@ -386,22 +470,143 @@ def _fetch_nominatim_city(lat: float, lon: float) -> tuple:
     return _extract_place_details_from_nominatim(data)
 
 
+def _search_nominatim_places(query: str, limit: int = 5) -> list[dict]:
+    req_url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode({
+        "format": "jsonv2",
+        "addressdetails": "1",
+        "accept-language": "fr",
+        "limit": str(max(1, min(10, int(limit or 5)))),
+        "q": query,
+    })
+    req = urllib.request.Request(req_url, headers={"User-Agent": "Phototo/1.0 (local photo library)"})
+    with urllib.request.urlopen(req, timeout=3.5) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+    out: list[dict] = []
+    for item in (raw if isinstance(raw, list) else []):
+        try:
+            lat = float(item.get("lat"))
+            lon = float(item.get("lon"))
+        except (TypeError, ValueError):
+            continue
+        city, region, country, disp = _extract_place_details_from_nominatim(item)
+        out.append({
+            "name": city or item.get("name") or query,
+            "region": region,
+            "country": country,
+            "display_name": item.get("display_name") or disp or query,
+            "lat": lat,
+            "lon": lon,
+            "source": "nominatim",
+        })
+    return out
+
+
+@router.get("/api/map/search")
+def api_search_place(q: str = "", limit: int = 5):
+    clean_q = (q or "").strip()
+    offline = not is_online_map_enabled()
+    if not clean_q:
+        return {"results": [], "offline": offline}
+
+    lim = max(1, min(10, int(limit or 5)))
+    if not offline:
+        try:
+            results = _search_nominatim_places(clean_q, limit=lim)
+            return {"results": results, "offline": False, "source": "nominatim"}
+        except Exception:
+            pass
+
+    results = search_places_offline(clean_q, limit=lim)
+    return {"results": results, "offline": offline, "source": "offline"}
+
+
+def _parse_bbox_str(bbox: str) -> tuple[float, float, float, float] | None:
+    if bbox and bbox.strip():
+        parts = [p.strip() for p in bbox.split(",")]
+        if len(parts) == 4:
+            try:
+                return (float(parts[0]), float(parts[1]), float(parts[2]), float(parts[3]))
+            except ValueError:
+                return None
+    return None
+
+
+@router.get("/api/map/boundaries")
+def api_map_boundaries(level: str = "regions", iso: str = "", bbox: str = ""):
+    parsed_bbox = _parse_bbox_str(bbox)
+    return get_admin_boundaries(level=level, iso=iso, bbox=parsed_bbox)
+
+
+@router.get("/api/map/cities")
+def api_map_cities(bbox: str = "", limit: int = 45):
+    parsed_bbox = _parse_bbox_str(bbox)
+    if parsed_bbox is None:
+        return {"cities": []}
+    return {"cities": get_cities_in_bbox_offline(parsed_bbox, limit=limit)}
+
+
+@router.get("/api/map/tiles/{z}/{x}/{y}.png")
+def api_map_tile(z: int, x: int, y: int):
+    if z < 0 or z > 19:
+        return Response(status_code=404)
+    max_idx = 1 << z
+    if x < 0 or y < 0 or x >= max_idx or y >= max_idx:
+        return Response(status_code=404)
+
+    cache_dir = get_map_tiles_cache_dir()
+    tile_path = cache_dir / str(z) / str(x) / f"{y}.png"
+    if tile_path.is_file() and tile_path.stat().st_size > 0:
+        return FileResponse(tile_path, media_type="image/png", headers={"Cache-Control": "public, max-age=2592000"})
+
+    if not is_online_map_enabled():
+        return Response(status_code=204)
+
+    url = f"https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    req = urllib.request.Request(url, headers={"User-Agent": "Phototo/1.0 (local photo library)"})
+    try:
+        with urllib.request.urlopen(req, timeout=4.0) as resp:
+            data = resp.read()
+        if data:
+            import threading
+            tile_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = tile_path.with_name(f".{tile_path.stem}.{threading.get_ident()}.png.tmp")
+            try:
+                tmp_path.write_bytes(data)
+                tmp_path.replace(tile_path)
+            finally:
+                tmp_path.unlink(missing_ok=True)
+            return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=2592000"})
+    except Exception:
+        pass
+    return Response(status_code=204)
+
+
 @router.get("/api/map/reverse")
 def api_reverse_geocode(lat: float, lon: float):
-    lat_key = round(float(lat), 2)
-    lon_key = round(float(lon), 2)
+    import math
+    from fastapi import HTTPException
+    lat_f = float(lat)
+    lon_f = float(lon)
+    if not (math.isfinite(lat_f) and math.isfinite(lon_f)) or not (-90.0 <= lat_f <= 90.0 and -180.0 <= lon_f <= 180.0):
+        raise HTTPException(status_code=400, detail="Coordonnées GPS invalides.")
+    lat_key = round(lat_f, 2)
+    lon_key = round(lon_f, 2)
+    offline = not is_online_map_enabled()
 
     conn = get_db()
     try:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(geocode_cache)").fetchall()}
         if "region" not in cols:
             conn.execute("ALTER TABLE geocode_cache ADD COLUMN region TEXT DEFAULT ''")
+        if "source" not in cols:
+            conn.execute("ALTER TABLE geocode_cache ADD COLUMN source TEXT DEFAULT 'nominatim'")
 
         row = conn.execute(
-            "SELECT city, region, country, display_label FROM geocode_cache WHERE lat_key = ? AND lon_key = ?",
+            "SELECT city, region, country, display_label, source FROM geocode_cache WHERE lat_key = ? AND lon_key = ?",
             (lat_key, lon_key),
         ).fetchone()
-        if row and (row["city"] or row["display_label"]):
+        row_source = (row["source"] or "nominatim") if row else ""
+        if row and (row["city"] or row["display_label"]) and (offline or row_source != "offline"):
             city = (row["city"] or "").strip()
             region = (row["region"] or "").strip()
             country = (row["country"] or "").strip()
@@ -409,26 +614,43 @@ def api_reverse_geocode(lat: float, lon: float):
             return _build_place_payload(city, region, country, label, cached=True)
 
         city, region, country, display_label = "", "", "", ""
-        try:
-            res_nom = _fetch_nominatim_city(float(lat), float(lon))
-            if isinstance(res_nom, (list, tuple)):
-                if len(res_nom) >= 4:
-                    city, region, country, display_label = res_nom[:4]
-                elif len(res_nom) == 3:
-                    city, country, display_label = res_nom
-        except Exception:
-            city, region, country, display_label = "", "", "", ""
+        resolved_source = "nominatim"
+        if not offline:
+            try:
+                res_nom = _fetch_nominatim_city(float(lat), float(lon))
+                if isinstance(res_nom, (list, tuple)):
+                    if len(res_nom) >= 4:
+                        city, region, country, display_label = res_nom[:4]
+                    elif len(res_nom) == 3:
+                        city, country, display_label = res_nom
+            except Exception:
+                city, region, country, display_label = "", "", "", ""
+
+        if not city:
+            geo_off = reverse_geocode_offline(float(lat), float(lon))
+            if geo_off:
+                city, region, country, display_label = geo_off
+                resolved_source = "offline"
 
         if city:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO geocode_cache (lat_key, lon_key, city, region, country, display_label, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, strftime('%s','now'))
+                INSERT OR REPLACE INTO geocode_cache (lat_key, lon_key, city, region, country, display_label, source, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))
                 """,
-                (lat_key, lon_key, city, region, country, display_label),
+                (lat_key, lon_key, city, region, country, display_label, resolved_source),
             )
             conn.commit()
             return _build_place_payload(city, region, country, display_label, cached=False)
+
+        if row and (row["city"] or row["display_label"]):
+            return _build_place_payload(
+                (row["city"] or "").strip(),
+                (row["region"] or "").strip(),
+                (row["country"] or "").strip(),
+                (row["display_label"] or row["city"] or "").strip(),
+                cached=True,
+            )
 
         fallback_city = _reverse_geocode_offline_city(float(lat), float(lon))
         if fallback_city:

@@ -91,19 +91,8 @@ function renderCustomGroupsBar(scope) {
     const prefs = getCustomGroupPrefs(scope);
 
     if (!groups.length) {
-        if (!_isCustomGroupOptionsOpen(scope)) {
-            bar.innerHTML = '';
-            bar.classList.add('hidden');
-            return;
-        }
-        bar.classList.toggle('hidden', scope === 'favorites' && typeof currentTab !== 'undefined' && currentTab !== 'favorites');
-        bar.innerHTML = `
-            <button type="button" onclick="openCustomGroupModal('${scope}')"
-                    title="Créer un groupe de ${GROUP_SCOPE_LABELS[scope] || scope} (logiciel uniquement)"
-                    class="ui-card hover:bg-[var(--bg-hover)] px-3.5 py-1.5 rounded-full text-xs font-extrabold shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer">
-                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                <span>Nouveau groupe</span>
-            </button>`;
+        bar.innerHTML = '';
+        bar.classList.add('hidden');
         return;
     }
     bar.classList.toggle('hidden', scope === 'favorites' && typeof currentTab !== 'undefined' && currentTab !== 'favorites');
@@ -1056,10 +1045,31 @@ function openPageSettingsModal(pageKey) {
         fillSelect('ps-def-layout', cfg.layoutOptions, cur.layout);
         _syncPageDefaultSortOrderUI(cur.sortOrder);
         const sizeEl = document.getElementById('ps-def-size');
-        if (sizeEl) sizeEl.value = cur.size;
+        if (sizeEl) {
+            const normSz = _normalizePsSizeLevel(cur.size);
+            sizeEl.value = String(normSz);
+            _syncPsSizeLabel(normSz);
+        }
     }
 
     modal.classList.remove('hidden');
+}
+
+function _normalizePsSizeLevel(v) {
+    if (v === 'SM') return 2;
+    if (v === 'LG') return 4;
+    if (v === 'MD') return 3;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 1 && n <= 5 ? Math.round(n) : 3;
+}
+
+function _syncPsSizeLabel(v) {
+    const lbl = document.getElementById('ps-def-size-label');
+    const norm = _normalizePsSizeLevel(v);
+    if (typeof syncSizeSliderTrack === 'function') syncSizeSliderTrack(document.getElementById('ps-def-size'), norm);
+    if (!lbl) return;
+    const names = { 1: 'Très petit', 2: 'Petit', 3: 'Moyen', 4: 'Grand', 5: 'Très grand' };
+    lbl.textContent = names[norm] || 'Moyen';
 }
 
 function closePageSettingsModal() {
@@ -1075,7 +1085,7 @@ async function savePageDefaultOptions() {
         sortOrder: document.getElementById('ps-def-sort-order')?.value || cfg.defaults.sortOrder,
         groupBy: document.getElementById('ps-def-group-by')?.value || cfg.defaults.groupBy,
         layout: document.getElementById('ps-def-layout')?.value || cfg.defaults.layout,
-        size: document.getElementById('ps-def-size')?.value || cfg.defaults.size
+        size: String(_normalizePsSizeLevel(document.getElementById('ps-def-size')?.value ?? cfg.defaults.size))
     };
     try {
         localStorage.setItem(`phototo_page_defaults_${pageKey}`, JSON.stringify(payload));
@@ -1125,7 +1135,11 @@ function resetPageDefaultOptions() {
     _syncPageDefaultSortOrderUI(d.sortOrder);
     if (document.getElementById('ps-def-group-by')) document.getElementById('ps-def-group-by').value = d.groupBy;
     if (document.getElementById('ps-def-layout')) document.getElementById('ps-def-layout').value = d.layout;
-    if (document.getElementById('ps-def-size')) document.getElementById('ps-def-size').value = d.size;
+    if (document.getElementById('ps-def-size')) {
+        const defNorm = _normalizePsSizeLevel(d.size);
+        document.getElementById('ps-def-size').value = String(defNorm);
+        _syncPsSizeLabel(defNorm);
+    }
     localStorage.setItem(`phototo_page_defaults_${pageKey}`, JSON.stringify(d));
     if (cfg.sugSettingField && typeof saveSugToolSettings === 'function') {
         const patch = {};
@@ -1162,7 +1176,7 @@ function renderCustomGroupsManageList() {
     listEl.innerHTML = groups.map((g, idx) => {
         const cnt = (g.item_keys || []).length;
         const safeName = _escGroupHtml(g.name);
-        const jsName = String(g.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const encJsName = typeof encodeSafeArg === 'function' ? encodeSafeArg(g.name || '') : encodeURIComponent(g.name || '').replace(/'/g, '%27');
         const upDisabled = idx === 0 ? 'opacity-25 pointer-events-none' : 'hover:bg-[var(--bg-hover)]';
         const downDisabled = idx === groups.length - 1 ? 'opacity-25 pointer-events-none' : 'hover:bg-[var(--bg-hover)]';
         return `
@@ -1183,7 +1197,7 @@ function renderCustomGroupsManageList() {
                     class="w-7 h-7 rounded-full hover:bg-[var(--bg-hover)] flex items-center justify-center opacity-75 hover:opacity-100 transition cursor-pointer shrink-0">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             </button>
-            <button type="button" onclick="deleteCustomGroup('${scope}', ${g.group_id}, '${jsName}')"
+            <button type="button" onclick="deleteCustomGroup('${scope}', ${g.group_id}, decodeURIComponent('${encJsName}'))"
                     title="Supprimer ce groupe"
                     class="w-7 h-7 rounded-full hover:bg-rose-500/20 hover:text-rose-400 flex items-center justify-center opacity-75 hover:opacity-100 transition cursor-pointer shrink-0 text-xs">
                 ✕

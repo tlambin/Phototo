@@ -1,6 +1,6 @@
 <aside id="main-sidebar" class="w-52 h-full flex flex-col shrink-0 overflow-hidden transition-all duration-200">
     <!-- En-tête Logo aligné avec la navbar (h-20) -->
-    <div id="sidebar-header" class="relative z-20 h-20 pl-4 pr-0 flex items-center shrink-0">
+    <div id="sidebar-header" class="relative z-20 h-20 pl-4 pr-1 flex items-center shrink-0">
         <button id="topbar-logo-box" type="button" onclick="toggleSidebarMini()" title="Cliquer pour réduire / agrandir le menu latéral"
                 class="ui-card hover:bg-[var(--bg-hover)] w-full h-11 px-4 rounded-full flex items-center justify-between gap-2 cursor-pointer group shrink-0 transition-all duration-200 shadow-sm">
             <div class="flex items-center gap-2.5 min-w-0">
@@ -15,7 +15,7 @@
         </button>
     </div>
 
-    <div class="flex-1 overflow-y-auto no-scrollbar pl-4 pr-0 pt-1 pb-4 flex flex-col justify-between space-y-3">
+    <div class="flex-1 overflow-y-auto no-scrollbar pl-4 pr-1 pt-1 pb-4 flex flex-col justify-between space-y-3">
     <div class="space-y-3">
         <!-- Bouton (+ Importer) -->
         <button id="btn-top-import" onclick="openImportWizard()"
@@ -56,15 +56,11 @@
             </button>
         </div>
 
-        <!-- Bloc 3 : Outils, Activités & Corbeille -->
+        <!-- Bloc 3 : Outils & Corbeille -->
         <div class="ui-card rounded-2xl p-2 space-y-1 shadow-sm">
             <button id="tab-btn-tools" onclick="switchTab('tools')" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition">
                 <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
                 <span class="nav-label">Outils</span>
-            </button>
-            <button id="tab-btn-activities" onclick="switchTab('activities')" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition">
-                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                <span class="nav-label">Activités</span>
             </button>
             <button id="tab-btn-trash" onclick="switchTab('trash')" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition">
                 <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
@@ -72,8 +68,12 @@
             </button>
         </div>
 
-        <!-- Bloc 4 : Paramètres seul -->
+        <!-- Bloc 4 : Activités & Paramètres -->
         <div class="ui-card rounded-2xl p-2 space-y-1 shadow-sm">
+            <button id="tab-btn-activities" onclick="switchTab('activities')" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span class="nav-label">Activités</span>
+            </button>
             <button id="tab-btn-settings" onclick="switchTab('settings')" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition">
                 <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 <span class="nav-label">Parametres</span>

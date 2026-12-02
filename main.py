@@ -2,6 +2,9 @@ import os
 import sys
 from pathlib import Path
 
+os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "quiet")
+os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")
+
 # 1. Configuration globale des chemins (Processus principal + Workers Windows)
 BASE_DIR = Path(__file__).resolve().parent
 MODULE_DIRS = [
@@ -28,6 +31,7 @@ if str(tools_dir) not in os.environ.get("PATH", ""):
 
 import uvicorn
 from fastapi import Request
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from api_routes import app
@@ -35,6 +39,15 @@ from api_routes import app
 # 2. Montage des fichiers statiques (CSS / JS) et des templates HTML
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "frontend" / "static")), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "frontend" / "templates"))
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon():
+    return FileResponse(
+        BASE_DIR / "frontend" / "static" / "favicon.svg",
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @app.get("/")

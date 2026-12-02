@@ -40,9 +40,9 @@
                 </button>
 
                 <button type="button" onclick="showImportStep(2)" title="Importer depuis Google Takeout"
-                        class="col-span-2 ui-pill hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-extrabold transition cursor-pointer">
-                    <span class="flex items-center gap-2 min-w-0">
-                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        class="ui-pill hover:bg-[var(--bg-hover)] rounded-full px-3 py-2 flex items-center justify-between gap-1.5 text-[11px] font-bold transition cursor-pointer">
+                    <span class="flex items-center gap-1.5 min-w-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                             <path d="M21.35 11.1H12v3.2h5.35c-.25 1.4-1.05 2.6-2.25 3.4v2.8h3.6c2.1-1.95 3.35-4.8 3.35-8.2 0-.65-.05-1.25-.15-1.8z"/>
                             <path d="M12 22c3.05 0 5.6-1 7.45-2.75l-3.6-2.8c-1 .68-2.3 1.08-3.85 1.08-2.95 0-5.45-2-6.35-4.68H1.95v2.9C3.8 19.45 7.6 22 12 22z"/>
                             <path d="M5.65 12.85c-.23-.68-.36-1.4-.36-2.15s.13-1.47.36-2.15v-2.9H1.95C1.2 7.15.75 8.85.75 10.7s.45 3.55 1.2 5.05l3.7-2.9z"/>
@@ -53,6 +53,15 @@
                     <svg class="w-3.5 h-3.5 shrink-0 opacity-60" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                         <polyline points="9 6 15 12 9 18"/>
                     </svg>
+                </button>
+
+                <button id="import-btn-analyze-sources" type="button" onclick="closeImportWizard(); if (typeof runTask === 'function') runTask('INGEST');"
+                        title="Analyser les dossiers sources pour détecter de nouveaux médias"
+                        class="ui-pill hover:bg-[var(--bg-hover)] hover:text-sky-500 rounded-full px-3 py-2 flex items-center justify-center gap-1.5 text-[11px] font-bold transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                    </svg>
+                    <span class="truncate">Analyser</span>
                 </button>
             </div>
         </div>
@@ -203,6 +212,32 @@
                     </div>
                     <div id="wiz-takeout-arch-desc" class="text-[10px] font-medium opacity-60 leading-snug pl-5">
                         Par défaut : garde les albums, favoris et la corbeille directement dans la bibliothèque.
+                    </div>
+                </div>
+
+                <!-- Option Takeout : Placement des copies sur disque (Albums uniquement / Année uniquement / Les deux) -->
+                <div id="row-opt-takeout-album-copy-mode" class="hidden ui-pill rounded-xl px-2.5 py-1.5 space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 shrink-0 opacity-85">
+                            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/>
+                            </svg>
+                            <span class="text-[11px] font-bold">Copies disque</span>
+                        </div>
+                        <div class="relative flex items-center min-w-0">
+                            <select id="wiz-takeout-copy-mode-select" onchange="setTakeoutAlbumCopyMode(this.value)"
+                                    class="appearance-none bg-transparent pr-4 pl-1 py-0.5 text-[11px] font-extrabold outline-none cursor-pointer text-right truncate max-w-[230px]">
+                                <option value="ALBUMS_ONLY">Albums uniquement (par défaut)</option>
+                                <option value="YEAR_ONLY">Année / Mois uniquement</option>
+                                <option value="BOTH">Les deux (Année/Mois + Albums)</option>
+                            </select>
+                            <svg class="w-3 h-3 opacity-70 pointer-events-none absolute right-0.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+                                <polyline points="6 9 12 15 18 9"/>
+                            </svg>
+                        </div>
+                    </div>
+                    <div id="wiz-takeout-copy-mode-desc" class="text-[10px] font-medium opacity-60 leading-snug pl-5">
+                        Range les photos d'albums uniquement dans le dossier Albums (évite les doublons sur disque).
                     </div>
                 </div>
 

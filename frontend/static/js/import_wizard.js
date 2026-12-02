@@ -6,6 +6,7 @@ let wizardOptFixMeta = true;
 let wizardOptDelZips = false;
 let wizardOptCreateAlbum = true;
 let wizardTakeoutArchitecture = 'KEEP_ORIGINAL'; // 'KEEP_ORIGINAL' | 'GOOGLE_ALBUM' | 'NONE'
+let wizardTakeoutAlbumCopyMode = 'ALBUMS_ONLY'; // 'ALBUMS_ONLY' | 'YEAR_ONLY' | 'BOTH'
 let wizardSubfolderMode = 'SINGLE'; // 'SINGLE' | 'ALL_SUBS' | 'CUSTOM_SUBS'
 let wizardDetectedSubfolders = [];
 
@@ -13,6 +14,12 @@ const TAKEOUT_ARCH_DESCRIPTIONS = {
     KEEP_ORIGINAL: 'Par défaut : garde les albums, favoris et la corbeille directement dans la bibliothèque.',
     GOOGLE_ALBUM: 'Crée l\'album « Google Photos » avec : sous-albums par année, Favoris, Corbeille et un sous-album « Albums » contenant vos albums.',
     NONE: 'Importe tous les médias directement dans la galerie sans créer d\'album, favori ni corbeille.'
+};
+
+const TAKEOUT_COPY_MODE_DESCRIPTIONS = {
+    ALBUMS_ONLY: 'Range les photos d\'albums uniquement dans le dossier Albums (évite les doublons sur disque).',
+    YEAR_ONLY: 'Range tous les médias uniquement par Année / Mois sur le disque (les albums restent virtuels dans la base).',
+    BOTH: 'Copie principale dans Année / Mois et copie (ou lien physique NTFS) dans le dossier Albums.'
 };
 
 function openImportWizard() {
@@ -25,6 +32,8 @@ function openImportWizard() {
     wizardOptCreateAlbum = true;
     const defArch = String(cfg.takeout_default_architecture || 'KEEP_ORIGINAL').toUpperCase();
     wizardTakeoutArchitecture = ['KEEP_ORIGINAL', 'GOOGLE_ALBUM', 'NONE'].includes(defArch) ? defArch : 'KEEP_ORIGINAL';
+    const defCopyMode = String(cfg.takeout_default_album_copy_mode || 'ALBUMS_ONLY').toUpperCase();
+    wizardTakeoutAlbumCopyMode = ['ALBUMS_ONLY', 'YEAR_ONLY', 'BOTH'].includes(defCopyMode) ? defCopyMode : 'ALBUMS_ONLY';
     wizardSubfolderMode = 'SINGLE';
     updateWizardCheckDOM();
     showImportStep(1);
@@ -63,12 +72,20 @@ function setTakeoutArchitecture(arch) {
     updateWizardCheckDOM();
 }
 
+function setTakeoutAlbumCopyMode(mode) {
+    const valid = ['ALBUMS_ONLY', 'YEAR_ONLY', 'BOTH'];
+    wizardTakeoutAlbumCopyMode = valid.includes(mode) ? mode : 'ALBUMS_ONLY';
+    updateWizardCheckDOM();
+}
+
 function updateWizardCheckDOM() {
     const chkFix = document.getElementById('wiz-chk-fix');
     const chkDel = document.getElementById('wiz-chk-del');
     const chkAlb = document.getElementById('wiz-chk-album');
     const archSelect = document.getElementById('wiz-takeout-arch-select');
     const archDesc = document.getElementById('wiz-takeout-arch-desc');
+    const copyModeSelect = document.getElementById('wiz-takeout-copy-mode-select');
+    const copyModeDesc = document.getElementById('wiz-takeout-copy-mode-desc');
     const cfgPanel = document.getElementById('wiz-album-config-panel');
 
     _syncWizardCheckPill(chkFix, wizardOptFixMeta);
@@ -77,6 +94,10 @@ function updateWizardCheckDOM() {
     if (archSelect) archSelect.value = wizardTakeoutArchitecture;
     if (archDesc) {
         archDesc.textContent = TAKEOUT_ARCH_DESCRIPTIONS[wizardTakeoutArchitecture] || TAKEOUT_ARCH_DESCRIPTIONS.KEEP_ORIGINAL;
+    }
+    if (copyModeSelect) copyModeSelect.value = wizardTakeoutAlbumCopyMode;
+    if (copyModeDesc) {
+        copyModeDesc.textContent = TAKEOUT_COPY_MODE_DESCRIPTIONS[wizardTakeoutAlbumCopyMode] || TAKEOUT_COPY_MODE_DESCRIPTIONS.ALBUMS_ONLY;
     }
     if (cfgPanel) cfgPanel.classList.toggle('hidden', !wizardOptCreateAlbum);
 
@@ -108,6 +129,7 @@ function setWizardSubfolderMode(mode) {
 function renderCustomSubfoldersList() {
     const listEl = document.getElementById('wiz-subfolders-list');
     if (!listEl) return;
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
 
     listEl.innerHTML = wizardDetectedSubfolders.map((sf, idx) => `
         <div class="ui-pill rounded-2xl px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]">
@@ -115,8 +137,8 @@ function renderCustomSubfoldersList() {
                 <input type="checkbox" ${sf.include ? 'checked' : ''}
                        onchange="wizardDetectedSubfolders[${idx}].include = this.checked"
                        class="w-3.5 h-3.5 accent-[var(--accent)] shrink-0"/>
-                <span class="truncate" title="${sf.display_name}">${sf.display_name}</span>
-                <span class="opacity-50 text-[10px] shrink-0">(${sf.media_count})</span>
+                <span class="truncate" title="${esc(sf.display_name)}">${esc(sf.display_name)}</span>
+                <span class="opacity-50 text-[10px] shrink-0">(${Number(sf.media_count) || 0})</span>
             </label>
             <div class="flex items-center gap-1.5 shrink-0">
                 <label class="flex items-center gap-1 text-[10px] opacity-80 cursor-pointer" title="Créer un album pour ce sous-dossier">
@@ -125,7 +147,7 @@ function renderCustomSubfoldersList() {
                            class="w-3 h-3 accent-[var(--accent)]"/>
                     <span>Album:</span>
                 </label>
-                <input id="wiz-sf-alb-${idx}" type="text" value="${(sf.album_name || '').replace(/"/g, '&quot;')}"
+                <input id="wiz-sf-alb-${idx}" type="text" value="${esc(sf.album_name || '')}"
                        oninput="wizardDetectedSubfolders[${idx}].album_name = this.value"
                        class="ui-card rounded-full px-2.5 py-0.5 text-[10px] font-bold w-28 outline-none"/>
             </div>
@@ -180,7 +202,7 @@ async function _refreshStandardSubfolders(paths) {
 }
 
 async function pickStandardFolderForImport() {
-    const res = await fetch('/api/dialog/browse?mode=folder');
+    const res = await fetch('/api/dialog/browse?mode=folder', { method: 'POST' });
     if (!res.ok) return;
     const d = await res.json();
     if (!d.paths || !d.paths.length) return;
@@ -201,6 +223,7 @@ let _lastWizardPreflight = null;
 let _wizardPreflightSeq = 0;
 
 function _formatBytesWizard(bytes) {
+    if (typeof formatBytes === 'function') return formatBytes(bytes, { zero: '0 Mo', gbDecimals: 1 });
     const num = Number(bytes || 0);
     if (!num) return '0 Mo';
     const gb = num / (1024 ** 3);
@@ -342,7 +365,7 @@ function renderStep3PathsList() {
 
 async function addMoreStep3Paths() {
     const browseMode = (wizardImportSourceType === 'TAKEOUT_ZIPS') ? 'zips' : 'folder';
-    const res = await fetch(`/api/dialog/browse?mode=${browseMode}`);
+    const res = await fetch(`/api/dialog/browse?mode=${browseMode}`, { method: 'POST' });
     if (!res.ok) return;
     const d = await res.json();
     if (!d.paths || !d.paths.length) return;
@@ -381,6 +404,7 @@ function prepareImportStep3(headerText, subtitleText, isGoogle) {
     const backBtn = document.getElementById('import-step3-back-btn');
     const rowAlb = document.getElementById('row-opt-create-album');
     const rowTakeoutArch = document.getElementById('row-opt-takeout-architecture');
+    const rowTakeoutCopy = document.getElementById('row-opt-takeout-album-copy-mode');
     const rowFix = document.getElementById('row-opt-fix-meta');
     const rowDel = document.getElementById('row-opt-del-zips');
 
@@ -399,6 +423,9 @@ function prepareImportStep3(headerText, subtitleText, isGoogle) {
     }
     if (rowTakeoutArch) {
         rowTakeoutArch.classList.toggle('hidden', isStandard);
+    }
+    if (rowTakeoutCopy) {
+        rowTakeoutCopy.classList.toggle('hidden', isStandard);
     }
     if (rowFix) {
         rowFix.classList.toggle('hidden', isStandard);
@@ -440,6 +467,9 @@ async function handleSelectedFilesInput(fileList) {
         await loadStats();
         await loadGalleryFilters();
         refreshActiveMediaView();
+    } else if (typeof showAppToast === 'function') {
+        const err = await res.json().catch(() => ({}));
+        showAppToast(err.detail || "Échec lors de l'envoi des fichiers.", 'error');
     }
 }
 
@@ -475,8 +505,10 @@ async function confirmWizardImport(forceSpace = false) {
     if (!active || !librariesConfig.libraries || !librariesConfig.libraries[active]) {
         const firstPath = wizardSelectedPaths[0];
         const folderName = firstPath.split(/[\\/]/).filter(Boolean).pop()?.replace(/\.zip$/i, '') || 'Ma Bibliothèque';
-        const autoDest = /\.zip$/i.test(firstPath) ? (firstPath.replace(/[\\/][^\\/]+$/, '') || firstPath) : firstPath;
-        await fetch('/api/libraries/create', {
+        const autoDest = /\.zip$/i.test(firstPath)
+            ? (firstPath.replace(/[\\/][^\\/]+$/, '') || firstPath)
+            : `${firstPath.replace(/[\\/]+$/, '')}_Phototo`;
+        const libCreateRes = await fetch('/api/libraries/create', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
@@ -487,11 +519,17 @@ async function confirmWizardImport(forceSpace = false) {
                 fix_takeout_json_metadata: fixTakeoutMeta,
                 delete_zips_progressively: wizardOptDelZips,
                 takeout_architecture: wizardTakeoutArchitecture,
+                takeout_album_copy_mode: wizardTakeoutAlbumCopyMode,
                 takeout_keep_structure: takeoutKeepStruct,
                 takeout_wrap_google_album: takeoutWrapGoogle,
                 organize_by_year_month: true
             })
         });
+        if (!libCreateRes.ok) {
+            const err = await libCreateRes.json().catch(() => ({}));
+            alert(err.detail || "Impossible de créer la bibliothèque pour l'import.");
+            return;
+        }
         await loadLibrariesDropdown();
     }
 
@@ -505,6 +543,7 @@ async function confirmWizardImport(forceSpace = false) {
             fix_takeout_json_metadata: fixTakeoutMeta,
             delete_zips_progressively: Boolean(wizardOptDelZips),
             takeout_architecture: wizardTakeoutArchitecture,
+            takeout_album_copy_mode: wizardTakeoutAlbumCopyMode,
             takeout_keep_structure: takeoutKeepStruct,
             takeout_wrap_google_album: takeoutWrapGoogle,
             create_album: Boolean(wizardOptCreateAlbum),

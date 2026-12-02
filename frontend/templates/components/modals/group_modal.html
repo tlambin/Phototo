@@ -169,12 +169,17 @@
                         <select id="ps-def-layout" class="ui-pill rounded-full px-3 py-1.5 text-xs font-bold outline-none cursor-pointer w-full"></select>
                     </label>
                     <label class="flex flex-col gap-1 col-span-2">
-                        <span class="text-[11px] font-bold opacity-70 px-1">Taille par défaut</span>
-                        <select id="ps-def-size" class="ui-pill rounded-full px-3 py-1.5 text-xs font-bold outline-none cursor-pointer w-full">
-                            <option value="SM">Petit</option>
-                            <option value="MD">Moyen</option>
-                            <option value="LG">Grand</option>
-                        </select>
+                        <div class="flex items-center justify-between px-1">
+                            <span class="text-[11px] font-bold opacity-70">Taille par défaut</span>
+                            <span id="ps-def-size-label" class="text-[11px] font-extrabold opacity-85">Moyen</span>
+                        </div>
+                        <div class="phototo-size-control rounded-full px-3.5 py-2 flex items-center gap-3">
+                            <span class="text-[10px] opacity-60 font-bold">Petit</span>
+                            <input id="ps-def-size" type="range" min="1" max="5" step="1" value="3"
+                                   oninput="if(typeof _syncPsSizeLabel==='function') _syncPsSizeLabel(this.value)"
+                                   class="phototo-size-slider flex-1" style="--slider-pct: 50%;"/>
+                            <span class="text-[10px] opacity-60 font-bold">Grand</span>
+                        </div>
                     </label>
                 </div>
             </div>

@@ -37,7 +37,15 @@ def check_binary(cmd_name: str, version_arg: str, install_hint: str) -> bool:
         print(f"      💡 Solution : {install_hint}")
         return False
     try:
-        out = subprocess.check_output([cmd_name, version_arg], stderr=subprocess.STDOUT, text=True)
+        out = subprocess.check_output(
+            [cmd_name, version_arg],
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+        )
         first_line = out.strip().splitlines()[0] if out.strip() else "Version détectée"
         ok(f"{cmd_name} détecté ({path}) — {first_line}")
         return True
@@ -59,12 +67,14 @@ def check_python_packages() -> bool:
         ("cv2", "OpenCV (Vidéo & Inpainting Gomme Magique)"),
         ("PIL", "Pillow (Traitement d'images)"),
         ("sklearn", "Scikit-Learn (Clustering HDBSCAN)"),
-        ("insightface", "InsightFace (Reconnaissance faciale)"),
-        ("paddleocr", "PaddleOCR (Extraction de texte)"),
-        ("sentence_transformers", "Sentence-Transformers (Recherche IA CLIP)"),
         ("timezonefinder", "TimezoneFinder (Fuseau horaire GPS)")
     ]
 
+    optional = [
+        ("insightface", "InsightFace (Reconnaissance faciale — optionnel)"),
+        ("paddleocr", "PaddleOCR (Extraction de texte — optionnel)"),
+        ("sentence_transformers", "Sentence-Transformers (Recherche IA CLIP — optionnel)"),
+    ]
     all_ok = True
     for mod_name, label in required:
         try:
@@ -73,6 +83,13 @@ def check_python_packages() -> bool:
         except ImportError:
             fail(f"Module manquant : {label} (`{mod_name}`)")
             all_ok = False
+
+    for mod_name, label in optional:
+        try:
+            __import__(mod_name)
+            ok(f"{label}")
+        except ImportError:
+            warn(f"Module optionnel absent : {label} (`{mod_name}` — installable depuis Paramètres > Modules IA)")
 
     # Test de Tkinter pour les boîtes de dialogue "Parcourir..."
     try:
@@ -116,7 +133,7 @@ def check_gpu_and_ai():
         else:
             warn("InsightFace : Seul le CPUExecutionProvider est actif (traitement sur processeur).")
     except Exception as e:
-        fail(f"Impossible de vérifier ONNX Runtime : {e}")
+        warn(f"ONNX Runtime absent ou inactif (module Visages optionnel) : {e}")
 
     # B. PyTorch (CLIP Recherche Sémantique)
     try:
@@ -132,7 +149,7 @@ def check_gpu_and_ai():
         else:
             warn("PyTorch (CLIP) : Aucun GPU CUDA/XPU détecté par PyTorch (mode CPU actif).")
     except Exception as e:
-        fail(f"Impossible de vérifier PyTorch : {e}")
+        warn(f"PyTorch absent ou inactif (module CLIP optionnel) : {e}")
 
     # C. PaddlePaddle (PaddleOCR)
     try:
@@ -142,7 +159,7 @@ def check_gpu_and_ai():
         else:
             warn("PaddleOCR : Mode CPU / Intel MKL-DNN actif (suffisant et rapide avec enable_mkldnn=True).")
     except Exception as e:
-        fail(f"Impossible de vérifier PaddlePaddle : {e}")
+        warn(f"PaddlePaddle absent ou inactif (module OCR optionnel) : {e}")
 
 
 def check_filesystem_and_hardlinks():
@@ -154,7 +171,7 @@ def check_filesystem_and_hardlinks():
     print(f"  Disque actuel ({cwd.anchor}) : {free_gb} Go libres sur {total_gb} Go")
 
     if free_gb < 50:
-        warn("Moins de 50 Go libres sur ce disque. Pensez à activer la suppression progressive des .ZIP ou à pointer vers un disque externe pour vos 1,4 To.")
+        warn("Moins de 50 Go libres sur ce disque. Pensez à activer la suppression progressive des .ZIP ou à pointer vers un disque externe.")
     else:
         ok(f"Espace disque confortable ({free_gb} Go disponibles).")
 
@@ -174,7 +191,7 @@ def check_filesystem_and_hardlinks():
 
 if __name__ == "__main__":
     print(f"{BOLD}================================================================{RESET}")
-    print(f"{BOLD}   DIAGNOSTIC SYSTÈME — STUDIO PHOTO & VIDÉO IA (1.4 To){RESET}")
+    print(f"{BOLD}   DIAGNOSTIC SYSTÈME — PHOTOTO STUDIO IA{RESET}")
     print(f"{BOLD}================================================================{RESET}")
 
     pkgs_ok = check_python_packages()

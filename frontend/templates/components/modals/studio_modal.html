@@ -197,7 +197,7 @@
                         <button type="button" onclick="resetStudioStraighten()" title="Réinitialiser l'angle" class="text-[10px] font-bold opacity-75 hover:opacity-100 cursor-pointer"><span id="st-straighten-val" class="tabular-nums">0.0°</span></button>
                     </div>
                     <input id="st-straighten" type="range" min="-45" max="45" step="0.5" value="0"
-                           ondblclick="resetStudioStraighten()" oninput="onStudioStraightenInput()" onchange="pushStudioHistorySnapshot()"
+                           ondblclick="resetStudioStraighten()" oninput="onStudioStraightenInput()" onchange="commitStudioStraightenChange()"
                            class="studio-range"/>
                 </div>
 
@@ -1115,8 +1115,34 @@
                  ondragover="event.preventDefault(); this.classList.add('ring-2','ring-white/40')"
                  ondragleave="this.classList.remove('ring-2','ring-white/40')"
                  ondrop="handleStudioStageDrop(event)">
+                <!-- Écran d'accueil vide quand ouvert depuis Outils -->
+                <div id="studio-empty-launcher" class="hidden absolute inset-0 z-40 flex items-center justify-center p-6 bg-black/45 backdrop-blur-md">
+                    <div class="ui-card rounded-[28px] max-w-md w-full p-6 text-center space-y-4 border border-white/15 bg-[#1b1b1f]/90 text-white shadow-2xl">
+                        <div class="w-12 h-12 rounded-2xl bg-white/10 mx-auto flex items-center justify-center">
+                            <svg class="w-6 h-6 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                        </div>
+                        <div class="space-y-1">
+                            <h3 id="studio-launcher-title" class="text-lg font-extrabold">Éditeur Studio</h3>
+                            <p id="studio-launcher-subtitle" class="text-xs text-white/70 leading-snug">Sélectionnez un média existant dans votre galerie ou importez un fichier depuis votre ordinateur.</p>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                            <button id="studio-launcher-pick-gallery-btn" type="button" onclick="openStudioGalleryPicker()"
+                                    class="plum-btn px-4 py-2.5 rounded-full text-xs font-extrabold shadow-md flex items-center justify-center gap-2 cursor-pointer transition">
+                                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                                <span>Depuis la galerie</span>
+                            </button>
+                            <button id="studio-launcher-import-file-btn" type="button" onclick="importExternalMediaIntoStudio()"
+                                    class="px-4 py-2.5 rounded-full text-xs font-extrabold bg-white/15 hover:bg-white/25 border border-white/15 flex items-center justify-center gap-2 cursor-pointer transition">
+                                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                <span>Importer un fichier</span>
+                            </button>
+                        </div>
+                        <input id="studio-external-file-input" type="file" accept="image/*,video/*" class="hidden" onchange="handleStudioExternalFileSelect(this)"/>
+                    </div>
+                </div>
                 <div id="studio-zoom-wrap" class="relative inline-flex items-center justify-center max-h-full max-w-full origin-center">
-                    <div id="studio-stage" class="relative inline-block overflow-hidden shadow-2xl bg-black/50 cursor-crosshair">
+                    <div id="studio-border-frame" class="inline-block overflow-hidden shadow-2xl bg-black/50">
+                    <div id="studio-stage" class="relative inline-block overflow-hidden cursor-crosshair">
                         <img id="studio-img" draggable="false" class="hidden max-h-[calc(100vh-165px)] max-w-full w-auto h-auto block select-none"/>
                         <video id="studio-video" class="hidden max-h-[calc(100vh-355px)] max-w-full w-auto h-auto block select-none bg-black" onclick="toggleStudioVideoPlay()"></video>
                         <audio id="studio-music-player" class="hidden" preload="auto"></audio>
@@ -1184,6 +1210,7 @@
 
                         <!-- Zones Gomme / Floutage -->
                         <div id="studio-eraser-boxes" class="absolute inset-0 pointer-events-none z-20"></div>
+                    </div>
                     </div>
                 </div>
             </div>
@@ -1278,6 +1305,24 @@
                         </div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sélecteur interne : choisir une photo ou vidéo depuis la galerie -->
+    <div id="studio-gallery-picker-modal" class="hidden fixed inset-0 z-[70] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+         onclick="if(event.target===this) closeStudioGalleryPicker()">
+        <div class="ui-card rounded-[28px] max-w-3xl w-full max-h-[82vh] bg-[#1a1a1e] border border-white/15 text-white p-5 flex flex-col gap-3 shadow-2xl">
+            <div class="flex items-center justify-between gap-3">
+                <h3 id="studio-gallery-picker-title" class="text-base font-extrabold">Choisir un média depuis la galerie</h3>
+                <button type="button" onclick="closeStudioGalleryPicker()"
+                        class="w-7 h-7 rounded-full bg-white/10 hover:bg-rose-500/30 text-xs font-extrabold flex items-center justify-center cursor-pointer">✕</button>
+            </div>
+            <div id="studio-gallery-picker-grid" class="flex-1 min-h-0 overflow-y-auto grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5 pr-1"></div>
+            <div class="flex items-center justify-between pt-1">
+                <span id="studio-gallery-picker-count" class="text-[11px] opacity-70 font-bold"></span>
+                <button id="studio-gallery-picker-more-btn" type="button" onclick="loadStudioGalleryPickerItems(false)"
+                        class="hidden px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer">Afficher plus</button>
             </div>
         </div>
     </div>

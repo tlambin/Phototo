@@ -1,0 +1,17 @@
+# Socle minimal requis pour démarrer l'interface Web Phototo et les Paramètres.
+# Les moteurs d'IA lourds (InsightFace, CLIP/PyTorch, OCR) s'installent ensuite depuis Paramètres > IA Locale.
+numpy>=2.0.0
+scikit-learn>=1.5.0
+fastapi>=0.115.0
+uvicorn>=0.30.0
+pydantic>=2.9.0
+jinja2>=3.1.4
+python-multipart>=0.0.9
+tqdm>=4.66.0
+opencv-python-headless>=4.11.0
+Pillow>=10.4.0
+ImageHash>=4.3.1
+blake3>=0.4.1
+PyExifTool>=0.5.6
+timezonefinder>=6.5.0
+tzdata>=2024.1

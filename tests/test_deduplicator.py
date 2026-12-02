@@ -31,7 +31,7 @@ class TestDeduplicator(unittest.TestCase):
             db_path = tmp_p / "test.db"
             dest_dir = tmp_p / "dest"
             dest_dir.mkdir()
-            dedup.QUARANTINE_DIR = dest_dir / "Doublons_Quarantaine"
+            dedup.QUARANTINE_DIR = dest_dir / "quarantaine" / "doublons"
 
             win_file = dest_dir / "win.jpg"
             lose_file = dest_dir / "lose.jpg"

@@ -3,11 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <title>Phototo — Galerie Photo & Vidéo IA</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
-    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+    <link rel="stylesheet" href="/static/css/tailwind.built.css" />
+    <link rel="stylesheet" href="/static/vendor/fonts/plus-jakarta-sans.css" />
+    <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="/static/vendor/leaflet/MarkerCluster.css" />
+    <link rel="stylesheet" href="/static/vendor/leaflet/MarkerCluster.Default.css" />
     <link rel="stylesheet" href="/static/css/theme.css" />
 </head>
 <body class="h-screen flex overflow-hidden select-none">
@@ -31,14 +32,20 @@
     <div id="app-toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] max-w-[92vw]"></div>
 
     <!-- Scripts modulaires -->
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+    <script src="/static/vendor/leaflet/leaflet.js"></script>
+    <script src="/static/vendor/leaflet/leaflet.markercluster.js"></script>
     <script src="/static/js/app.js"></script>
+    <script src="/static/js/app_suggestions.js"></script>
     <script src="/static/js/libraries.js"></script>
     <script src="/static/js/import_wizard.js"></script>
     <script src="/static/js/gallery.js"></script>
+    <script src="/static/js/gallery_albums.js"></script>
+    <script src="/static/js/gallery_trash_stats.js"></script>
+    <script src="/static/js/gallery_lightbox.js"></script>
     <script src="/static/js/ai_views.js"></script>
+    <script src="/static/js/ai_compare.js"></script>
     <script src="/static/js/groups.js"></script>
     <script src="/static/js/studio_exif.js"></script>
+    <script src="/static/js/studio_layers_video.js"></script>
 </body>
 </html>

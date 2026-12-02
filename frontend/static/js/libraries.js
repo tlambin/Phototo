@@ -55,7 +55,8 @@ async function loadLibrariesDropdown() {
         if (!names.length) {
             selEl.innerHTML = `<option value="">Aucune bibliothèque</option>`;
         } else {
-            selEl.innerHTML = names.map(n => `<option value="${n}" ${n === active ? 'selected' : ''}>${n}</option>`).join('');
+            const esc = typeof escapeHtml === 'function' ? escapeHtml : (s => String(s ?? ''));
+            selEl.innerHTML = names.map(n => `<option value="${esc(n)}" ${n === active ? 'selected' : ''}>${esc(n)}</option>`).join('');
         }
     }
 }
@@ -109,6 +110,114 @@ async function resetActiveLibraryIcon() {
 
 const loadLibrariesList = loadLibrariesDropdown;
 
+function resetAllLibraryClientCaches() {
+    if (typeof closeLightbox === 'function' && !document.getElementById('lightbox-modal')?.classList.contains('hidden')) {
+        closeLightbox();
+    }
+    if (typeof closeStudioModal === 'function' && !document.getElementById('studio-modal')?.classList.contains('hidden')) {
+        closeStudioModal();
+    }
+    if (typeof closeCompareModal === 'function' && !document.getElementById('compare-modal')?.classList.contains('hidden')) {
+        closeCompareModal();
+    }
+    if (typeof _worldMapLoadSeq !== 'undefined') _worldMapLoadSeq++;
+    if (typeof _galleryLoadSeq !== 'undefined') _galleryLoadSeq++;
+    if (typeof openedAlbumName !== 'undefined') openedAlbumName = null;
+    if (typeof openedAlbumObj !== 'undefined') openedAlbumObj = null;
+    if (typeof currentTimelinePersonId !== 'undefined') currentTimelinePersonId = null;
+    if (typeof _personTimelineData !== 'undefined') _personTimelineData = null;
+    if (typeof _personFaceEditMode !== 'undefined') _personFaceEditMode = false;
+    if (typeof _openedPlaceBucketIdx !== 'undefined') _openedPlaceBucketIdx = -1;
+    if (typeof _openedPlaceBucketKey !== 'undefined') _openedPlaceBucketKey = '';
+    if (typeof _openedCategoryId !== 'undefined') _openedCategoryId = null;
+    if (typeof allAlbumsCache !== 'undefined') allAlbumsCache = [];
+    if (typeof rootAlbumsCache !== 'undefined') rootAlbumsCache = [];
+    if (typeof allPersonsCache !== 'undefined') allPersonsCache = [];
+    if (typeof _placesBucketsList !== 'undefined') _placesBucketsList = [];
+    if (typeof _allPlacesBucketsList !== 'undefined') _allPlacesBucketsList = [];
+    if (typeof _selectedMapZone !== 'undefined') _selectedMapZone = null;
+    if (typeof cachedTimelineData !== 'undefined') cachedTimelineData = [];
+    if (typeof cachedTimelineTotalDated !== 'undefined') cachedTimelineTotalDated = 0;
+    if (typeof _timelineMonthSegments !== 'undefined') _timelineMonthSegments = [];
+    if (typeof activeScrollTimelineYear !== 'undefined') activeScrollTimelineYear = null;
+    if (typeof activeScrollTimelineMonth !== 'undefined') activeScrollTimelineMonth = null;
+    if (typeof currentGalleryItems !== 'undefined') currentGalleryItems = [];
+    if (typeof currentCategoryItems !== 'undefined') currentCategoryItems = [];
+    if (typeof galleryPage !== 'undefined') galleryPage = 1;
+    if (typeof galleryTotalPages !== 'undefined') galleryTotalPages = 1;
+    if (typeof galleryTotalItems !== 'undefined') galleryTotalItems = 0;
+    if (typeof currentSkipOffset !== 'undefined') currentSkipOffset = 0;
+    if (typeof _pendingGalleryCustomSkip !== 'undefined') _pendingGalleryCustomSkip = null;
+    if (typeof lastClickedGalleryIdx !== 'undefined') lastClickedGalleryIdx = null;
+    if (typeof _mediaTabStates !== 'undefined' && _mediaTabStates && typeof _mediaTabStates === 'object') {
+        Object.keys(_mediaTabStates).forEach(k => delete _mediaTabStates[k]);
+    }
+    if (typeof selectedFilterYears !== 'undefined') selectedFilterYears = [];
+    if (typeof selectedFilterMonths !== 'undefined') selectedFilterMonths = [];
+    if (typeof selectedFilterTypes !== 'undefined') selectedFilterTypes = [];
+    if (typeof selectedFilterExts !== 'undefined') selectedFilterExts = [];
+    if (typeof selectedFilterPeriods !== 'undefined') selectedFilterPeriods = [];
+    if (typeof selectedAlbumYears !== 'undefined') selectedAlbumYears = [];
+    if (typeof selectedAlbumMonths !== 'undefined') selectedAlbumMonths = [];
+    if (typeof selectedAlbumContents !== 'undefined') selectedAlbumContents = [];
+    if (typeof selectedAlbumPeriods !== 'undefined') selectedAlbumPeriods = [];
+    if (typeof selectedFacesYears !== 'undefined') selectedFacesYears = [];
+    if (typeof selectedFacesMonths !== 'undefined') selectedFacesMonths = [];
+    if (typeof selectedFacesContents !== 'undefined') selectedFacesContents = [];
+    if (typeof selectedFacesPeriods !== 'undefined') selectedFacesPeriods = [];
+    if (typeof selectedPlacesYears !== 'undefined') selectedPlacesYears = [];
+    if (typeof selectedPlacesMonths !== 'undefined') selectedPlacesMonths = [];
+    if (typeof selectedPlacesContents !== 'undefined') selectedPlacesContents = [];
+    if (typeof selectedPlacesPeriods !== 'undefined') selectedPlacesPeriods = [];
+    if (typeof _statsDetailedCache !== 'undefined') _statsDetailedCache = null;
+    if (typeof _smartCategoriesCache !== 'undefined') _smartCategoriesCache = { categories: [], ai_indexed: 0 };
+    if (typeof _latestActivitiesCache !== 'undefined') _latestActivitiesCache = [];
+    if (typeof _activitiesErrorsData !== 'undefined') _activitiesErrorsData = null;
+    if (typeof _renderedCorruptedRows !== 'undefined') _renderedCorruptedRows = [];
+    if (typeof _renderedActivityErrorRows !== 'undefined') _renderedActivityErrorRows = [];
+    if (typeof _trashLastSorted !== 'undefined') _trashLastSorted = [];
+    if (typeof lastClickedTrashIdx !== 'undefined') lastClickedTrashIdx = null;
+    if (typeof _trashViewState !== 'undefined' && _trashViewState && typeof _trashViewState === 'object') {
+        _trashViewState.cache = [];
+        _trashViewState.renderLimit = 120;
+    }
+    if (typeof _cmpViewState !== 'undefined' && _cmpViewState && typeof _cmpViewState === 'object') {
+        ['dups', 'similar'].forEach(k => {
+            if (_cmpViewState[k]) _cmpViewState[k].cache = [];
+        });
+    }
+    if (typeof _compareModalState !== 'undefined' && _compareModalState && typeof _compareModalState === 'object') {
+        _compareModalState.items = [];
+        _compareModalState.leftIdx = 0;
+        _compareModalState.rightIdx = 1;
+    }
+    if (typeof _lastStatsRefreshAt !== 'undefined') _lastStatsRefreshAt = 0;
+    if (typeof _lastNotifTopId !== 'undefined') _lastNotifTopId = null;
+    if (typeof latestPipelineState !== 'undefined') latestPipelineState = null;
+    if (typeof clientPausedTask !== 'undefined') clientPausedTask = '';
+    if (typeof lastSeenActiveTask !== 'undefined') lastSeenActiveTask = 'IDLE';
+    if (typeof selectedGalleryPaths !== 'undefined' && selectedGalleryPaths?.clear) selectedGalleryPaths.clear();
+    if (typeof selectedTrashPaths !== 'undefined' && selectedTrashPaths?.clear) selectedTrashPaths.clear();
+    if (typeof selectedPersonIds !== 'undefined' && selectedPersonIds?.clear) selectedPersonIds.clear();
+    if (typeof selectedFaceIds !== 'undefined' && selectedFaceIds?.clear) selectedFaceIds.clear();
+    if (typeof checkedDuplicatePaths !== 'undefined' && checkedDuplicatePaths?.clear) checkedDuplicatePaths.clear();
+    if (typeof customGroupsCache !== 'undefined') customGroupsCache = { albums: [], persons: [], places: [], favorites: [] };
+    if (typeof activeCustomGroupId !== 'undefined') activeCustomGroupId = { albums: null, persons: null, places: null, favorites: null };
+    if (typeof _sugPageState !== 'undefined' && _sugPageState && typeof _sugPageState === 'object') {
+        _sugPageState.items = [];
+        _sugPageState.sortedItems = [];
+        _sugPageState.newEvents = [];
+        _sugPageState.previewEventIdx = null;
+        _sugPageState.previewCustomName = null;
+        _sugPageState.peopleData = null;
+        _sugPageState.serverMeta = {};
+        _sugPageState.lastIdx = null;
+        _sugPageState.renderLimit = 120;
+        _sugPageState.selected = new Set();
+    }
+    if (typeof syncSelectionToolbar === 'function') syncSelectionToolbar();
+}
+
 async function switchLibrary(name) {
     if (!name) return;
     hideAllTopPopovers();
@@ -118,13 +227,11 @@ async function switchLibrary(name) {
         body: JSON.stringify({name})
     });
     if (res.ok) {
+        resetAllLibraryClientCaches();
         await loadLibrariesDropdown();
         await loadStats();
         await loadGalleryFilters();
         refreshActiveMediaView();
-        if (typeof loadActivitiesHistory === 'function' && currentTab === 'activities') {
-            loadActivitiesHistory();
-        }
     }
 }
 
@@ -459,13 +566,14 @@ function openEditLibraryModal() {
 }
 
 function closeLibraryModal() {
+    resetCreateLibraryIcon();
     document.getElementById('library-modal').classList.add('hidden');
 }
 
 async function pickLibraryFolder(mode, createNewSubfolder = false) {
     // Si createNewSubfolder est vrai, on appelle mode=create_folder qui ouvre la boîte de création directe de dossier Windows
     const dialogMode = createNewSubfolder ? 'create_folder' : 'folder';
-    const res = await fetch(`/api/dialog/browse?mode=${dialogMode}`);
+    const res = await fetch(`/api/dialog/browse?mode=${dialogMode}`, { method: 'POST' });
     if (!res.ok) return;
     const d = await res.json();
     if (!d.paths || !d.paths.length) return;
@@ -523,6 +631,7 @@ async function submitCreateLibraryModal() {
         }
         resetCreateLibraryIcon();
         closeLibraryModal();
+        resetAllLibraryClientCaches();
         await loadLibrariesDropdown();
         await loadGalleryFilters();
         refreshActiveMediaView();
@@ -551,6 +660,7 @@ async function submitEditLibraryModal() {
     });
     if (res.ok) {
         closeLibraryModal();
+        resetAllLibraryClientCaches();
         await loadLibrariesDropdown();
         await loadGalleryFilters();
         refreshActiveMediaView();
@@ -582,6 +692,7 @@ async function confirmDeleteActiveLibrary() {
     });
     if (res.ok) {
         closeLibraryModal();
+        resetAllLibraryClientCaches();
         await loadLibrariesDropdown();
         await loadGalleryFilters();
         refreshActiveMediaView();
@@ -609,12 +720,13 @@ function openMergeLibraryModal() {
     const active = librariesConfig.active_library || names[0];
     const otherNames = names.filter(n => n !== active);
 
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (s => String(s ?? ''));
     document.getElementById('merge-src-lib').innerHTML =
         `<option value="" disabled selected>Selectionnez la biblioteque</option>` +
-        otherNames.map(n => `<option value="${n}">${n}</option>`).join('');
+        otherNames.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
 
     document.getElementById('merge-dst-lib-label').textContent = active;
-    document.getElementById('merge-dst-lib').innerHTML = `<option value="${active}" selected>${active}</option>`;
+    document.getElementById('merge-dst-lib').innerHTML = `<option value="${esc(active)}" selected>${esc(active)}</option>`;
 
     showMergeStep('merge-step-select');
 }
@@ -655,6 +767,7 @@ async function confirmMergeLibraries(fastMerge = false) {
 
     const d = await res.json();
 
+    resetAllLibraryClientCaches();
     await loadLibrariesDropdown();
     await loadGalleryFilters();
     refreshActiveMediaView();

@@ -2,8 +2,10 @@ import base64
 import io
 import math
 import os
+import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 import cv2
 import numpy as np
@@ -14,6 +16,29 @@ from ai_inpaint import inpaint_image_with_ai
 from ai_bg_remove import apply_background_removal
 
 FONT_EXTS = {".ttf", ".otf", ".ttc"}
+_FONTS_CACHE_LOCK = threading.Lock()
+_FONTS_CACHE: list[dict] | None = None
+_CASCADE_LOCK = threading.Lock()
+_FACE_CASCADE = None
+_EYE_CASCADE = None
+
+
+def _get_haar_cascades():
+    global _FACE_CASCADE, _EYE_CASCADE
+    with _CASCADE_LOCK:
+        if _FACE_CASCADE is None:
+            try:
+                fc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+                _FACE_CASCADE = fc if not fc.empty() else False
+            except Exception:
+                _FACE_CASCADE = False
+        if _EYE_CASCADE is None:
+            try:
+                ec = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_eye.xml")
+                _EYE_CASCADE = ec if not ec.empty() else False
+            except Exception:
+                _EYE_CASCADE = False
+    return (_FACE_CASCADE if _FACE_CASCADE is not False else None), (_EYE_CASCADE if _EYE_CASCADE is not False else None)
 
 
 def get_system_font_dirs() -> list[Path]:
@@ -33,8 +58,13 @@ def get_system_font_dirs() -> list[Path]:
     return dirs
 
 
-def list_system_fonts() -> list[dict]:
+def list_system_fonts(force_refresh: bool = False) -> list[dict]:
     """Découvre dynamiquement les polices installées dans Windows (système + utilisateur)."""
+    global _FONTS_CACHE
+    with _FONTS_CACHE_LOCK:
+        if _FONTS_CACHE is not None and not force_refresh:
+            return [dict(item) for item in _FONTS_CACHE]
+
     font_dirs = get_system_font_dirs()
     fonts_by_name: dict[str, str] = {}
 
@@ -97,14 +127,34 @@ def list_system_fonts() -> list[dict]:
 
     items = [{"family": k, "path": v.replace("\\", "/")} for k, v in fonts_by_name.items()]
     items.sort(key=lambda x: x["family"].lower())
+    with _FONTS_CACHE_LOCK:
+        _FONTS_CACHE = [dict(item) for item in items]
     return items
+
+
+def _finite_float(val, default: float, min_v: float | None = None, max_v: float | None = None) -> float:
+    try:
+        out = float(default if val is None else val)
+    except (TypeError, ValueError):
+        out = float(default)
+    if not math.isfinite(out):
+        out = float(default)
+    if min_v is not None:
+        out = max(min_v, out)
+    if max_v is not None:
+        out = min(max_v, out)
+    return out
 
 
 def resolve_system_font_path(font_path: str | None = None, font_family: str | None = None) -> str | None:
     if font_path:
-        p = Path(font_path)
-        if p.exists() and p.is_file() and p.suffix.lower() in FONT_EXTS:
-            return str(p)
+        try:
+            p = Path(font_path).resolve()
+            allowed_dirs = [d.resolve() for d in get_system_font_dirs()]
+            if p.exists() and p.is_file() and p.suffix.lower() in FONT_EXTS and any(p.is_relative_to(d) for d in allowed_dirs):
+                return str(p)
+        except Exception:
+            pass
     if font_family:
         target = font_family.strip().lower()
         for f in list_system_fonts():
@@ -115,14 +165,18 @@ def resolve_system_font_path(font_path: str | None = None, font_family: str | No
 
 def preserve_metadata_and_time(src_path: Path, target_path: Path, timestamp: int | None = None, reset_orientation: bool = False):
     try:
-        with exiftool.ExifToolHelper() as et:
+        src_abs = str(src_path.resolve())
+        dst_abs = str(target_path.resolve())
+        if src_abs.startswith("-") or dst_abs.startswith("-"):
+            raise ValueError("Chemin ExifTool invalide")
+        with exiftool.ExifToolHelper(common_args=["-charset", "utf8", "-charset", "filename=utf8", "-charset", "iptc=utf8"], encoding="utf-8") as et:
             args = [
                 "-overwrite_original", "-P", "-q",
-                "-tagsFromFile", str(src_path), "-all:all",
+                "-tagsFromFile", src_abs, "-all:all",
             ]
             if reset_orientation:
                 args.append("-Orientation#=1")
-            args.append(str(target_path))
+            args.append(dst_abs)
             et.execute(*args)
     except Exception:
         pass
@@ -165,8 +219,15 @@ def _straighten_image(img: Image.Image, angle_deg: float) -> Image.Image:
     return rotated.crop((left, top, min(rw, left + crop_w), min(rh, top + crop_h)))
 
 
-def _apply_orientation(img: Image.Image, ops: dict) -> Image.Image:
+def _apply_orientation_with_meta(img: Image.Image, ops: dict) -> tuple[Image.Image, bool]:
+    auto_oriented = False
     if ops.get("auto_orient"):
+        try:
+            ori = int(img.getexif().get(274, 1) or 1)
+            if ori != 1:
+                auto_oriented = True
+        except Exception:
+            pass
         img = ImageOps.exif_transpose(img)
     img = img.convert("RGB")
     rot = int(ops.get("rotate", 0)) % 360
@@ -183,7 +244,12 @@ def _apply_orientation(img: Image.Image, ops: dict) -> Image.Image:
     straighten = max(-45.0, min(45.0, float(ops.get("straighten", 0.0) or 0.0)))
     if abs(straighten) >= 0.1:
         img = _straighten_image(img, straighten)
-    return img
+    return img, auto_oriented
+
+
+def _apply_orientation(img: Image.Image, ops: dict) -> Image.Image:
+    out_img, _ = _apply_orientation_with_meta(img, ops)
+    return out_img
 
 
 def _build_inpaint_mask(w: int, h: int, inpaint_boxes: list | None, inpaint_strokes: list | None) -> np.ndarray | None:
@@ -304,26 +370,26 @@ def _apply_auto_retouch(img: Image.Image, cfg: dict | None) -> Image.Image:
     # 1. Yeux rouges automatiques sur visages / yeux détectés
     if cfg.get("redeye", True):
         try:
-            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-            face_cc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-            eye_cc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_eye.xml")
-            faces = face_cc.detectMultiScale(gray, 1.15, 4, minSize=(40, 40)) if not face_cc.empty() else []
-            regions = []
-            for (fx, fy, fw, fh) in faces:
-                roi_g = gray[fy : fy + int(fh * 0.65), fx : fx + fw]
-                eyes = eye_cc.detectMultiScale(roi_g, 1.1, 3, minSize=(12, 12)) if not eye_cc.empty() else []
-                for (ex, ey, ew, eh) in eyes:
-                    regions.append((fx + ex, fy + ey, ew, eh))
-            for (rx, ry, rw, rh) in regions:
-                patch = bgr[ry : ry + rh, rx : rx + rw]
-                if patch.size == 0:
-                    continue
-                b_c, g_c, r_c = cv2.split(patch.astype(np.float32))
-                red_mask = (r_c > 75) & (r_c > (g_c + b_c) * 0.85)
-                if np.any(red_mask):
-                    mean_gb = (g_c + b_c) * 0.5
-                    r_c[red_mask] = mean_gb[red_mask] * 0.92
-                    bgr[ry : ry + rh, rx : rx + rw] = np.clip(cv2.merge([b_c, g_c, r_c]), 0, 255).astype(np.uint8)
+            face_cc, eye_cc = _get_haar_cascades()
+            if face_cc is not None and eye_cc is not None:
+                gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+                faces = face_cc.detectMultiScale(gray, 1.15, 4, minSize=(40, 40))
+                regions = []
+                for (fx, fy, fw, fh) in faces:
+                    roi_g = gray[fy : fy + int(fh * 0.65), fx : fx + fw]
+                    eyes = eye_cc.detectMultiScale(roi_g, 1.1, 3, minSize=(12, 12))
+                    for (ex, ey, ew, eh) in eyes:
+                        regions.append((fx + ex, fy + ey, ew, eh))
+                for (rx, ry, rw, rh) in regions:
+                    patch = bgr[ry : ry + rh, rx : rx + rw]
+                    if patch.size == 0:
+                        continue
+                    b_c, g_c, r_c = cv2.split(patch.astype(np.float32))
+                    red_mask = (r_c > 75) & (r_c > (g_c + b_c) * 0.85)
+                    if np.any(red_mask):
+                        mean_gb = (g_c + b_c) * 0.5
+                        r_c[red_mask] = mean_gb[red_mask] * 0.92
+                        bgr[ry : ry + rh, rx : rx + rw] = np.clip(cv2.merge([b_c, g_c, r_c]), 0, 255).astype(np.uint8)
         except Exception:
             pass
 
@@ -351,10 +417,19 @@ def _apply_auto_retouch(img: Image.Image, cfg: dict | None) -> Image.Image:
         fix_w = np.clip((spot_mask * 0.75 + glare_mask * 0.55) * strength, 0.0, 0.85)[..., None]
         out_f = out_f * (1.0 - fix_w) + med * fix_w
 
-    # 2b. Peau & rides (filtre bilatéral préservant les contours yeux/bouche/cheveux)
+    # 2b. Peau & rides (filtre bilatéral optimisé préservant les contours)
     if cfg.get("skin_wrinkles", True):
-        d = max(5, int(min(w, h) / 90) | 1)
-        smooth = cv2.bilateralFilter(np.clip(out_f, 0, 255).astype(np.uint8), d, 32 + 38 * strength, 24 + 28 * strength).astype(np.float32)
+        src_u8 = np.clip(out_f, 0, 255).astype(np.uint8)
+        min_side = min(w, h)
+        if min_side > 900:
+            scale = 900.0 / float(min_side)
+            sw, sh = max(32, int(round(w * scale))), max(32, int(round(h * scale)))
+            small = cv2.resize(src_u8, (sw, sh), interpolation=cv2.INTER_AREA)
+            small_smooth = cv2.bilateralFilter(small, 9, 32 + 38 * strength, 24 + 28 * strength)
+            smooth = cv2.resize(small_smooth, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+        else:
+            d = max(5, int(min_side / 90) | 1)
+            smooth = cv2.bilateralFilter(src_u8, d, 32 + 38 * strength, 24 + 28 * strength).astype(np.float32)
         blend_w = (skin_mask * (0.55 * strength))[..., None]
         out_f = out_f * (1.0 - blend_w) + smooth * blend_w
 
@@ -403,7 +478,8 @@ def _decode_dataurl_png(data_url: str | None) -> Image.Image | None:
 
 def render_inpaint_preview_with_meta(src_path: Path, ops: dict, max_dim: int = 1280) -> tuple[bytes, str]:
     """Génère un aperçu JPEG/PNG des outils intelligents (Objet IA, Suppr. arrière-plan, Retouche auto)."""
-    img = _apply_orientation(Image.open(src_path), ops)
+    with Image.open(src_path) as raw_im:
+        img = _apply_orientation(raw_im, ops)
     w, h = img.size
     if max(w, h) > max_dim:
         img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
@@ -424,7 +500,8 @@ def render_inpaint_preview_bytes(src_path: Path, ops: dict, max_dim: int = 1280)
 
 
 def process_image_edits(src_path: Path, ops: dict, overwrite: bool = False, timestamp: int | None = None) -> Path:
-    img = _apply_orientation(Image.open(src_path), ops)
+    with Image.open(src_path) as raw_im:
+        img, did_auto_orient = _apply_orientation_with_meta(raw_im, ops)
     rot = int(ops.get("rotate", 0)) % 360
 
     # 2. Outils intelligents (Retouche auto, Effaceur objet IA, Reflets, Yeux rouges, Défauts, Suppr. arrière-plan IA)
@@ -656,38 +733,99 @@ def process_image_edits(src_path: Path, ops: dict, overwrite: bool = False, time
         rgba_out.putalpha(preserved_alpha)
         out_path = get_output_path(src_path, overwrite=overwrite, suffix_tag="_edit", ext_override=".png")
         tmp_path = out_path.with_name(f".tmp_{out_path.name}")
-        rgba_out.save(tmp_path)
     else:
+        rgba_out = None
         out_path = get_output_path(src_path, overwrite=overwrite, suffix_tag="_edit")
         tmp_path = out_path.with_name(f".tmp_{out_path.name}")
-        img.save(tmp_path, quality=95)
-    reset_ori = bool(rot or ops.get("flip_h") or ops.get("flip_v") or abs(float(ops.get("straighten", 0.0) or 0.0)) >= 0.1)
-    preserve_metadata_and_time(src_path, tmp_path, timestamp, reset_orientation=reset_ori)
-    shutil.move(tmp_path, out_path)
+
+    reset_ori = bool(
+        did_auto_orient
+        or rot
+        or ops.get("flip_h")
+        or ops.get("flip_v")
+        or abs(float(ops.get("straighten", 0.0) or 0.0)) >= 0.1
+    )
+    try:
+        if rgba_out is not None:
+            rgba_out.save(tmp_path)
+        else:
+            img.save(tmp_path, quality=95)
+        preserve_metadata_and_time(src_path, tmp_path, timestamp, reset_orientation=reset_ori)
+        shutil.move(tmp_path, out_path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
     return out_path
+
+
+def _video_has_audio_stream(video_path: Path) -> bool:
+    try:
+        res = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(video_path)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return res.returncode == 0 and bool((res.stdout or "").strip())
+    except Exception:
+        return True
+
+
+_SAFE_FFMPEG_COLOR_RE = re.compile(r"^(?:#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|black|white|red|green|blue|yellow|cyan|magenta|gray|grey|orange|transparent|dark|light)$", re.IGNORECASE)
+
+
+def _sanitize_ffmpeg_color(raw: str | None, fallback: str = "#ffffff") -> str:
+    s = str(raw or "").strip()
+    return s if _SAFE_FFMPEG_COLOR_RE.match(s) else fallback
+
+
+def _escape_ffmpeg_drawtext(raw_t: str) -> str:
+    clean = str(raw_t or "").replace("\r", " ").replace("\n", " ")
+    return (
+        clean.replace("\\", "\\\\")
+        .replace(":", "\\:")
+        .replace("%", "\\%")
+        .replace("'", "\u2019")
+        .replace(";", "\\;")
+        .replace("[", "\\[")
+        .replace("]", "\\]")
+        .replace(",", "\\,")
+        .replace("=", "\\=")
+    )
 
 
 def process_video_edits(src_path: Path, ops: dict, overwrite: bool = False, timestamp: int | None = None) -> list[Path]:
     mode = ops.get("video_action", "EDIT")
     cap = cv2.VideoCapture(str(src_path))
-    vid_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920)
-    vid_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1080)
-    cap.release()
+    try:
+        vid_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920)
+        vid_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1080)
+    finally:
+        cap.release()
 
     if mode == "SPLIT":
-        split_sec = float(ops.get("split_time_sec", 5.0))
+        split_sec = _finite_float(ops.get("split_time_sec"), 5.0, 0.1, 86400.0)
         part1 = get_output_path(src_path, overwrite=False, suffix_tag="_part1")
         part2 = get_output_path(src_path, overwrite=False, suffix_tag="_part2")
-        subprocess.run(["ffmpeg", "-y", "-i", str(src_path), "-t", str(split_sec), "-c", "copy", str(part1)], check=True)
-        subprocess.run(["ffmpeg", "-y", "-ss", str(split_sec), "-i", str(src_path), "-c", "copy", str(part2)], check=True)
-        preserve_metadata_and_time(src_path, part1, timestamp)
-        preserve_metadata_and_time(src_path, part2, (timestamp + int(split_sec)) if timestamp else None)
-        return [part1, part2]
+        tmp1 = part1.with_name(f".tmp_{threading.get_ident()}_{part1.name}")
+        tmp2 = part2.with_name(f".tmp_{threading.get_ident()}_{part2.name}")
+        try:
+            subprocess.run(["ffmpeg", "-y", "-i", str(src_path), "-t", f"{split_sec:.3f}", "-c", "copy", str(tmp1)], check=True, timeout=600)
+            subprocess.run(["ffmpeg", "-y", "-ss", f"{split_sec:.3f}", "-i", str(src_path), "-c", "copy", str(tmp2)], check=True, timeout=600)
+            preserve_metadata_and_time(src_path, tmp1, timestamp)
+            preserve_metadata_and_time(src_path, tmp2, (timestamp + int(split_sec)) if timestamp else None)
+            os.replace(str(tmp1), str(part1))
+            os.replace(str(tmp2), str(part2))
+            return [part1, part2]
+        finally:
+            tmp1.unlink(missing_ok=True)
+            tmp2.unlink(missing_ok=True)
 
     if mode == "GIF":
-        start_s = float(ops.get("start_sec", 0.0))
-        end_s = float(ops.get("end_sec", 0.0))
+        start_s = _finite_float(ops.get("start_sec"), 0.0, 0.0, 86400.0)
+        end_s = _finite_float(ops.get("end_sec"), 0.0, 0.0, 86400.0)
         gif_out = get_output_path(src_path, overwrite=False, suffix_tag="_anim", ext_override=".gif")
+        tmp_gif = gif_out.with_name(f".tmp_{threading.get_ident()}_{gif_out.name}")
         cmd = ["ffmpeg", "-y"]
         if start_s > 0:
             cmd.extend(["-ss", f"{start_s:.3f}"])
@@ -696,12 +834,16 @@ def process_video_edits(src_path: Path, ops: dict, overwrite: bool = False, time
         cmd.extend([
             "-i", str(src_path),
             "-vf", "fps=12,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
-            str(gif_out)
+            str(tmp_gif)
         ])
-        subprocess.run(cmd, check=True)
-        if timestamp:
-            os.utime(gif_out, (timestamp, timestamp))
-        return [gif_out]
+        try:
+            subprocess.run(cmd, check=True, timeout=600)
+            os.replace(str(tmp_gif), str(gif_out))
+            if timestamp:
+                os.utime(gif_out, (timestamp, timestamp))
+            return [gif_out]
+        finally:
+            tmp_gif.unlink(missing_ok=True)
 
     vf_filters, af_filters = [], []
 
@@ -721,8 +863,10 @@ def process_video_edits(src_path: Path, ops: dict, overwrite: bool = False, time
         vf_filters.append("vflip")
 
     for b in (ops.get("inpaint_boxes") or []):
-        bx, by = max(2, int(b["nx"] * vid_w)), max(2, int(b["ny"] * vid_h))
-        bw, bh = min(vid_w - bx - 2, max(10, int(b["nw"] * vid_w))), min(vid_h - by - 2, max(10, int(b["nh"] * vid_h)))
+        bx = max(1, min(vid_w - 4, int(float(b["nx"]) * vid_w)))
+        by = max(1, min(vid_h - 4, int(float(b["ny"]) * vid_h)))
+        bw = max(2, min(vid_w - bx - 1, int(float(b["nw"]) * vid_w)))
+        bh = max(2, min(vid_h - by - 1, int(float(b["nh"]) * vid_h)))
         vf_filters.append(f"delogo=x={bx}:y={by}:w={bw}:h={bh}:show=0")
     for st in (ops.get("inpaint_strokes") or []) + (ops.get("blur_strokes") or []):
         pts = st.get("points") or []
@@ -731,17 +875,19 @@ def process_video_edits(src_path: Path, ops: dict, overwrite: bool = False, time
         r = float(st.get("nr", 0.025))
         xs = [float(p["nx"]) for p in pts]
         ys = [float(p["ny"]) for p in pts]
-        bx = max(2, int((min(xs) - r) * vid_w))
-        by = max(2, int((min(ys) - r) * vid_h))
-        bx2 = min(vid_w - 2, int((max(xs) + r) * vid_w))
-        by2 = min(vid_h - 2, int((max(ys) + r) * vid_h))
-        bw, bh = max(10, bx2 - bx), max(10, by2 - by)
+        bx = max(1, min(vid_w - 4, int((min(xs) - r) * vid_w)))
+        by = max(1, min(vid_h - 4, int((min(ys) - r) * vid_h)))
+        bx2 = min(vid_w - 1, max(bx + 2, int((max(xs) + r) * vid_w)))
+        by2 = min(vid_h - 1, max(by + 2, int((max(ys) + r) * vid_h)))
+        bw, bh = max(2, min(vid_w - bx - 1, bx2 - bx)), max(2, min(vid_h - by - 1, by2 - by))
         vf_filters.append(f"delogo=x={bx}:y={by}:w={bw}:h={bh}:show=0")
 
     crop = ops.get("crop")
     if crop and crop.get("nw", 0) > 0.02 and crop.get("nh", 0) > 0.02:
-        cw, ch = int(crop["nw"] * vid_w) & ~1, int(crop["nh"] * vid_h) & ~1
-        cx, cy = int(crop["nx"] * vid_w) & ~1, int(crop["ny"] * vid_h) & ~1
+        cx = max(0, min(vid_w - 32, int(float(crop["nx"]) * vid_w) & ~1))
+        cy = max(0, min(vid_h - 32, int(float(crop["ny"]) * vid_h) & ~1))
+        cw = min(vid_w - cx, int(float(crop["nw"]) * vid_w)) & ~1
+        ch = min(vid_h - cy, int(float(crop["nh"]) * vid_h)) & ~1
         if cw >= 32 and ch >= 32:
             vf_filters.append(f"crop={cw}:{ch}:{cx}:{cy}")
             vid_w, vid_h = cw, ch
@@ -776,27 +922,43 @@ def process_video_edits(src_path: Path, ops: dict, overwrite: bool = False, time
         raw_t = (tc.get("text") or "").strip()
         if not raw_t:
             continue
-        safe_text = raw_t.replace(":", "\\:").replace("'", "")
+        safe_text = _escape_ffmpeg_drawtext(raw_t)
         fsize = max(18, int((float(tc.get("size", 36) or 36) / 1000.0) * max(vid_w, vid_h)))
-        color = tc.get("color", "#ffffff")
+        color = _sanitize_ffmpeg_color(tc.get("color", "#ffffff"), "#ffffff")
         opac = max(0.05, min(1.0, float(tc.get("opacity", 1.0) if tc.get("opacity") is not None else 1.0)))
         fcolor = f"{color}@{opac:.2f}" if opac < 0.99 else color
         shcolor = f"black@{(0.72 * opac):.2f}"
-        nx, ny = float(tc.get("nx", 0.05)), float(tc.get("ny", 0.88))
+        nx = _finite_float(tc.get("nx"), 0.05, 0.0, 1.0)
+        ny = _finite_float(tc.get("ny"), 0.88, 0.0, 1.0)
         fpath = resolve_system_font_path(tc.get("font_path"), tc.get("font_family"))
-        ff_opt = f":fontfile='{str(fpath).replace(chr(92), '/').replace(':', chr(92) + ':')}'" if fpath else ""
+        safe_fpath = (
+            str(fpath)
+            .replace("\\", "/")
+            .replace("\r", "")
+            .replace("\n", "")
+            .replace("'", "")
+            .replace(";", "")
+            .replace(",", "")
+            .replace("=", "")
+            .replace("[", "")
+            .replace("]", "")
+            .replace(":", "\\:")
+            if fpath
+            else ""
+        )
+        ff_opt = f":fontfile='{safe_fpath}'" if safe_fpath else ""
         dt = f"drawtext=text='{safe_text}'{ff_opt}:x=w*{nx:.3f}:y=h*{ny:.3f}:fontsize={fsize}:fontcolor={fcolor}:shadowcolor={shcolor}:shadowx=2:shadowy=2"
-        bg_col = (tc.get("bg_color") or "").strip()
-        if bg_col and bg_col != "transparent":
-            box_col = f"black@{(0.65 * opac):.2f}" if bg_col == "dark" else (f"white@{(0.85 * opac):.2f}" if bg_col == "light" else bg_col)
+        bg_col = _sanitize_ffmpeg_color(tc.get("bg_color"), "transparent")
+        if bg_col and bg_col.lower() != "transparent":
+            box_col = f"black@{(0.65 * opac):.2f}" if bg_col.lower() == "dark" else (f"white@{(0.85 * opac):.2f}" if bg_col.lower() == "light" else bg_col)
             dt += f":box=1:boxcolor={box_col}:boxborderw=8"
-        st_s = float(tc.get("start_sec", 0.0) or 0.0)
-        en_s = float(tc.get("end_sec", 0.0) or 0.0)
+        st_s = _finite_float(tc.get("start_sec"), 0.0, 0.0, 86400.0)
+        en_s = _finite_float(tc.get("end_sec"), 0.0, 0.0, 86400.0)
         if en_s > st_s:
             dt += f":enable='between(t,{st_s:.2f},{en_s:.2f})'"
         vf_filters.append(dt)
 
-    speed = float(ops.get("speed", 1.0))
+    speed = _finite_float(ops.get("speed"), 1.0, 0.25, 4.0)
     if abs(speed - 1.0) > 0.01 and 0.25 <= speed <= 4.0:
         vf_filters.append(f"setpts={1.0 / speed:.4f}*PTS")
         if speed < 0.5:
@@ -811,32 +973,32 @@ def process_video_edits(src_path: Path, ops: dict, overwrite: bool = False, time
     draw_tmp_path = None
     draw_ov_vid = _decode_dataurl_png(ops.get("draw_layer_png"))
     if draw_ov_vid is not None and draw_ov_vid.getbbox():
-        draw_tmp_path = src_path.parent / f".tmp_draw_{os.getpid()}.png"
+        draw_tmp_path = src_path.parent / f".tmp_draw_{os.getpid()}_{threading.get_ident()}.png"
         draw_ov_vid.save(draw_tmp_path, format="PNG")
         img_overlays.insert(0, {"path": str(draw_tmp_path), "nx": 0.0, "ny": 0.0, "nw": 1.0, "opacity": 1.0})
     custom_audio = (ops.get("custom_audio_path") or "").strip()
     has_custom_audio = bool(custom_audio and Path(custom_audio).exists())
     mute_audio = bool(ops.get("mute_audio", False))
     audio_mix_mode = (ops.get("audio_mix_mode") or "replace").lower()
-    orig_vol = max(0.0, min(2.0, float(ops.get("original_audio_volume", 1.0) if ops.get("original_audio_volume") is not None else 1.0)))
-    music_vol = max(0.0, min(2.0, float(ops.get("audio_volume", 1.0) if ops.get("audio_volume") is not None else 1.0)))
+    orig_vol = _finite_float(ops.get("original_audio_volume"), 1.0, 0.0, 2.0)
+    music_vol = _finite_float(ops.get("audio_volume"), 1.0, 0.0, 2.0)
 
     out_path = get_output_path(src_path, overwrite=overwrite, suffix_tag="_edit")
-    tmp_path = out_path.with_name(f".tmp_{out_path.name}")
+    tmp_path = out_path.with_name(f".tmp_{threading.get_ident()}_{out_path.name}")
 
     cmd = ["ffmpeg", "-y"]
-    start_s = float(ops.get("start_sec", 0.0))
-    end_s = float(ops.get("end_sec", 0.0))
+    start_s = _finite_float(ops.get("start_sec"), 0.0, 0.0, 86400.0)
+    end_s = _finite_float(ops.get("end_sec"), 0.0, 0.0, 86400.0)
 
     # Mode simple (1 clip source sans B-roll ni incrustation image complexe ni mix audio)
-    if not extra_clips and not img_overlays and not (has_custom_audio and audio_mix_mode == "mix"):
+    if not extra_clips and not img_overlays and not (has_custom_audio and not mute_audio and audio_mix_mode == "mix"):
         if start_s > 0:
             cmd.extend(["-ss", f"{start_s:.3f}"])
         if end_s > start_s:
             cmd.extend(["-t", f"{max(0.1, end_s - start_s):.3f}"])
         cmd.extend(["-i", str(src_path)])
 
-        if has_custom_audio:
+        if has_custom_audio and not mute_audio:
             cmd.extend(["-i", custom_audio, "-map", "0:v:0", "-map", "1:a:0", "-shortest"])
             if abs(music_vol - 1.0) > 0.02:
                 af_filters = [f"volume={music_vol:.2f}"]
@@ -850,7 +1012,7 @@ def process_video_edits(src_path: Path, ops: dict, overwrite: bool = False, time
         elif af_filters:
             cmd.extend(["-af", ",".join(af_filters)])
 
-        if not vf_filters and not af_filters and not has_custom_audio:
+        if not vf_filters and not af_filters and not (has_custom_audio and not mute_audio):
             cmd.extend(["-c:v", "copy"])
             if not mute_audio:
                 cmd.extend(["-c:a", "copy"])
@@ -858,9 +1020,15 @@ def process_video_edits(src_path: Path, ops: dict, overwrite: bool = False, time
             cmd.extend(["-c:v", "libx264", "-preset", "fast", "-crf", "20", "-c:a", "aac"])
 
         cmd.append(str(tmp_path))
-        subprocess.run(cmd, check=True)
-        preserve_metadata_and_time(src_path, tmp_path, timestamp)
-        shutil.move(tmp_path, out_path)
+        try:
+            subprocess.run(cmd, check=True, timeout=600)
+            preserve_metadata_and_time(src_path, tmp_path, timestamp)
+            shutil.move(tmp_path, out_path)
+        finally:
+            if draw_tmp_path and draw_tmp_path.exists():
+                draw_tmp_path.unlink(missing_ok=True)
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
         return [out_path]
 
     # Mode avancé multipiste : concaténation extra_clips / incrustations V2 / mixage audio
@@ -922,23 +1090,24 @@ def process_video_edits(src_path: Path, ops: dict, overwrite: bool = False, time
         cur_v = next_v
 
     audio_map = None
+    src_has_audio = _video_has_audio_stream(src_path)
     if not mute_audio:
         if has_custom_audio:
             cmd.extend(["-i", custom_audio])
             ca_idx = next_idx
             next_idx += 1
-            if audio_mix_mode == "mix":
+            if audio_mix_mode == "mix" and src_has_audio:
                 orig_flt = ",".join(af_filters + [f"volume={orig_vol:.2f}"]) if af_filters else f"volume={orig_vol:.2f}"
                 fc_parts.append(f"[0:a]{orig_flt}[a_orig];[{ca_idx}:a]volume={music_vol:.2f}[a_mus];[a_orig][a_mus]amix=inputs=2:duration=first:dropout_transition=2[a_out]")
                 audio_map = "[a_out]"
             else:
                 fc_parts.append(f"[{ca_idx}:a]volume={music_vol:.2f}[a_out]")
                 audio_map = "[a_out]"
-        elif af_filters or abs(orig_vol - 1.0) > 0.02:
+        elif src_has_audio and (af_filters or abs(orig_vol - 1.0) > 0.02):
             a_chain = ",".join(af_filters + ([f"volume={orig_vol:.2f}"] if abs(orig_vol - 1.0) > 0.02 else []))
             fc_parts.append(f"[0:a]{a_chain}[a_out]")
             audio_map = "[a_out]"
-        else:
+        elif src_has_audio:
             audio_map = "0:a?"
 
     cmd.extend(["-filter_complex", ";".join(fc_parts), "-map", cur_v])
@@ -948,10 +1117,12 @@ def process_video_edits(src_path: Path, ops: dict, overwrite: bool = False, time
         cmd.append("-an")
     cmd.extend(["-c:v", "libx264", "-preset", "fast", "-crf", "20", "-c:a", "aac", str(tmp_path)])
     try:
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, timeout=600)
+        preserve_metadata_and_time(src_path, tmp_path, timestamp)
+        shutil.move(tmp_path, out_path)
     finally:
         if draw_tmp_path and draw_tmp_path.exists():
             draw_tmp_path.unlink(missing_ok=True)
-    preserve_metadata_and_time(src_path, tmp_path, timestamp)
-    shutil.move(tmp_path, out_path)
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
     return [out_path]

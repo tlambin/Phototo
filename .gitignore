@@ -16,6 +16,10 @@ progression_takeout.db
 # --- Configurations locales utilisateur ---
 config/libraries_config.json
 config/app_settings.json
+config/studio_layer_templates.json
+config/custom_lexicon.json
+config/library_icons/
+config/map_tiles_cache/
 libraries_config.json
 app_settings.json
 

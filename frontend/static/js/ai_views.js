@@ -19,13 +19,14 @@ function syncFacesLayoutSizeButtons() {
             b.classList.toggle('ui-pill', l !== facesLayout);
         }
     });
-    ['SM', 'MD', 'LG'].forEach(s => {
-        const b = document.getElementById(`faces-size-btn-${s}`);
-        if (b) {
-            b.classList.toggle('nav-item-active', s === facesSize);
-            b.classList.toggle('ui-pill', s !== facesSize);
-        }
-    });
+    const sl = document.getElementById('faces-size-slider');
+    if (sl) {
+        sl.value = String(typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(facesSize) : 3);
+        if (typeof syncSizeSliderTrack === 'function') syncSizeSliderTrack(sl);
+    }
+    if (typeof syncListColsUI === 'function' && typeof getListColsPref === 'function') {
+        syncListColsUI('faces-list-cols-wrap', facesLayout === 'LIST', getListColsPref('faces', 2));
+    }
 }
 
 function setFacesLayout(layout) {
@@ -36,8 +37,8 @@ function setFacesLayout(layout) {
 }
 
 function setFacesSize(size) {
-    facesSize = size;
-    localStorage.setItem('phototo_faces_size', size);
+    facesSize = String(typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(size) : 3);
+    localStorage.setItem('phototo_faces_size', facesSize);
     syncFacesLayoutSizeButtons();
     renderPersonsOverviewFromCache();
 }
@@ -260,13 +261,17 @@ function _comparePersonItems(a, b, sortBy = 'content', sortOrder = 'desc') {
 }
 
 function getFacesGridClass() {
+    const lvl = typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(facesSize) : 3;
     if (facesLayout === 'LIST') {
-        if (facesSize === 'SM') return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2';
-        if (facesSize === 'LG') return 'grid grid-cols-1 lg:grid-cols-2 gap-4';
+        if (typeof getListGridClassForCols === 'function' && typeof getListColsPref === 'function') {
+            return getListGridClassForCols(getListColsPref('faces', 2), '', 'gap-2.5');
+        }
         return 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3';
     }
-    if (facesSize === 'SM') return 'grid grid-cols-5 sm:grid-cols-7 md:grid-cols-10 lg:grid-cols-12 gap-2.5';
-    if (facesSize === 'LG') return 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5';
+    if (lvl <= 1) return 'grid grid-cols-6 sm:grid-cols-8 md:grid-cols-12 lg:grid-cols-14 gap-2';
+    if (lvl === 2) return 'grid grid-cols-5 sm:grid-cols-7 md:grid-cols-10 lg:grid-cols-12 gap-2.5';
+    if (lvl === 4) return 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5';
+    if (lvl >= 5) return 'grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6';
     return 'grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8 gap-4';
 }
 
@@ -303,10 +308,11 @@ function renderPersonCardHTML(p) {
     const safeName = escapeHtml(p.name || 'Inconnu');
     const ringCls = isChk ? 'person-card-selected' : '';
 
+    const fSzLvl = typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(facesSize) : 3;
     if (facesLayout === 'LIST') {
-        const thumbCls = facesSize === 'SM' ? 'w-10 h-10 rounded-xl' : (facesSize === 'LG' ? 'w-24 h-24 rounded-2xl' : 'w-16 h-16 rounded-2xl');
-        const padCls = facesSize === 'SM' ? 'p-2 gap-2.5 rounded-2xl' : (facesSize === 'LG' ? 'p-3.5 gap-4 rounded-3xl' : 'p-2.5 gap-3.5 rounded-2xl');
-        const titleCls = facesSize === 'SM' ? 'text-xs' : (facesSize === 'LG' ? 'text-base' : 'text-sm');
+        const thumbCls = fSzLvl <= 2 ? 'w-10 h-10 rounded-xl' : (fSzLvl >= 4 ? 'w-24 h-24 rounded-2xl' : 'w-16 h-16 rounded-2xl');
+        const padCls = fSzLvl <= 2 ? 'p-2 gap-2.5 rounded-2xl' : (fSzLvl >= 4 ? 'p-3.5 gap-4 rounded-3xl' : 'p-2.5 gap-3.5 rounded-2xl');
+        const titleCls = fSzLvl <= 2 ? 'text-xs' : (fSzLvl >= 4 ? 'text-base' : 'text-sm');
         const dateStr = p.recent_ts ? new Date(p.recent_ts * 1000).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
         const metaLine = [`${fCount} média${fCount > 1 ? 's' : ''}`, dateStr].filter(Boolean).join(' · ');
         const listChkCls = isChk
@@ -335,8 +341,8 @@ function renderPersonCardHTML(p) {
     const checkBtnCls = isChk
         ? 'opacity-100 person-check-checked'
         : 'opacity-0 group-hover:opacity-100 bg-black/45 backdrop-blur-md text-white/85 border-white/25 hover:bg-black/65';
-    const radiusCls = facesSize === 'LG' ? 'rounded-[22px]' : (facesSize === 'SM' ? 'rounded-[14px]' : 'rounded-[18px]');
-    const nameTxtCls = facesSize === 'LG' ? 'text-sm' : (facesSize === 'SM' ? 'text-[11px]' : 'text-xs');
+    const radiusCls = fSzLvl >= 4 ? 'rounded-[22px]' : (fSzLvl <= 2 ? 'rounded-[14px]' : 'rounded-[18px]');
+    const nameTxtCls = fSzLvl >= 4 ? 'text-sm' : (fSzLvl <= 2 ? 'text-[11px]' : 'text-xs');
 
     return `
     <div class="person-card flex flex-col group">
@@ -362,6 +368,37 @@ function renderPersonCardHTML(p) {
                    class="w-full bg-transparent hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-pill)] rounded-lg px-1.5 py-0.5 ${nameTxtCls} font-extrabold text-center outline-none transition truncate"/>
         </div>
     </div>`;
+}
+
+const _PERSONS_CHUNK_SIZE = 120;
+let _personsRenderState = { identified: [], unkItems: [], gridCls: '', idShown: 0, unkShown: 0 };
+
+function _renderPersonsChunkAppend(kind) {
+    const isId = kind === 'id';
+    const grid = document.getElementById(isId ? 'persons-identified-grid' : 'persons-unknown-grid');
+    if (!grid) return;
+    const list = isId ? _personsRenderState.identified : _personsRenderState.unkItems;
+    const cur = isId ? _personsRenderState.idShown : _personsRenderState.unkShown;
+    const nextEnd = Math.min(list.length, cur + _PERSONS_CHUNK_SIZE);
+    const oldMore = document.getElementById(`persons-load-more-${kind}`);
+    if (oldMore) oldMore.remove();
+    if (nextEnd > cur) {
+        const html = list.slice(cur, nextEnd).map(renderPersonCardHTML).join('');
+        grid.insertAdjacentHTML('beforeend', html);
+        if (isId) _personsRenderState.idShown = nextEnd;
+        else _personsRenderState.unkShown = nextEnd;
+    }
+    const remaining = list.length - nextEnd;
+    if (remaining > 0) {
+        grid.insertAdjacentHTML('beforeend', `
+            <div id="persons-load-more-${kind}" class="col-span-full flex justify-center pt-2 pb-4">
+                <button type="button" onclick="_renderPersonsChunkAppend('${kind}')"
+                        class="ui-pill hover:bg-[var(--bg-hover)] px-6 py-2.5 rounded-full text-xs font-extrabold transition cursor-pointer">
+                    Afficher ${Math.min(_PERSONS_CHUNK_SIZE, remaining)} personne(s) supplémentaire(s) (${remaining} restante(s))
+                </button>
+            </div>
+        `);
+    }
 }
 
 function renderPersonsOverviewFromCache() {
@@ -433,7 +470,10 @@ function renderPersonsOverviewFromCache() {
     idGrid.className = hideIdentified ? 'hidden' : gridCls;
     if (!hideIdentified) {
         if (identified.length) {
-            idGrid.innerHTML = identified.map(renderPersonCardHTML).join('');
+            idGrid.innerHTML = '';
+            _personsRenderState.identified = identified;
+            _personsRenderState.idShown = 0;
+            _renderPersonsChunkAppend('id');
         } else if (activeFilterCount > 0) {
             idGrid.innerHTML = `<div class="col-span-full ui-card rounded-3xl p-8 text-center text-sm font-semibold opacity-60">Aucune personne identifiée ne correspond aux filtres sélectionnés.</div>`;
         } else {
@@ -445,7 +485,10 @@ function renderPersonsOverviewFromCache() {
     unkGrid.className = `${gridCls} pb-10`;
     if (!hideUnknown) {
         if (unknown.length) {
-            unkGrid.innerHTML = unknown.map(renderPersonCardHTML).join('');
+            unkGrid.innerHTML = '';
+            _personsRenderState.unkItems = unknown;
+            _personsRenderState.unkShown = 0;
+            _renderPersonsChunkAppend('unk');
         } else if (activeFilterCount > 0) {
             unkGrid.innerHTML = `<div class="col-span-full ui-card rounded-3xl p-8 text-center text-sm font-semibold opacity-60">Aucun visage non identifié ne correspond aux filtres sélectionnés.</div>`;
         } else {
@@ -455,13 +498,22 @@ function renderPersonsOverviewFromCache() {
     if (typeof updateFloatingGroupPill === 'function') updateFloatingGroupPill();
 }
 
+let _personsLoadSeq = 0;
+
 async function loadPersons() {
+    const reqSeq = ++_personsLoadSeq;
     const res = await fetch('/api/persons');
+    if (!res.ok) {
+        if (typeof showAppToast === 'function') showAppToast("Impossible de charger les personnes.", 'error');
+        return;
+    }
     const d = await res.json();
+    if (reqSeq !== _personsLoadSeq) return;
     allPersonsCache = d.persons || [];
     populateFacesYearFilterOptions();
     syncFacesLayoutSizeButtons();
     if (typeof loadCustomGroups === 'function') await loadCustomGroups('persons');
+    if (reqSeq !== _personsLoadSeq) return;
     renderPersonsOverviewFromCache();
 }
 
@@ -486,14 +538,22 @@ function togglePersonSelection(pid) {
 }
 
 async function renamePerson(pid, newName) {
-    await fetch('/api/person/rename', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person_id:pid, new_name:newName})});
+    const res = await fetch('/api/person/rename', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person_id:pid, new_name:newName})});
+    if (!res.ok) {
+        if (typeof showAppToast === 'function') showAppToast("Impossible de renommer cette personne.", 'error');
+        return;
+    }
     loadPersons();
 }
 
 async function mergeSelectedPersons() {
     const name = prompt("Nom de la personne :", "");
     if (name === null) return;
-    await fetch('/api/persons/merge', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person_ids:Array.from(selectedPersonIds), target_name:name})});
+    const res = await fetch('/api/persons/merge', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({person_ids:Array.from(selectedPersonIds), target_name:name})});
+    if (!res.ok) {
+        if (typeof showAppToast === 'function') showAppToast("Échec de la fusion des personnes.", 'error');
+        return;
+    }
     selectedPersonIds.clear();
     document.getElementById('btn-merge-selected').classList.add('hidden');
     loadPersons(); loadStats();
@@ -507,13 +567,14 @@ function toggleSuggestionsPanel() {
 
 async function loadMergeSuggestions() {
     const res = await fetch('/api/persons/suggestions');
+    if (!res.ok) return;
     const d = await res.json();
     document.getElementById('suggestions-grid').innerHTML = (d.suggestions||[]).map(s => `
         <div class="ui-pill rounded-2xl p-2.5 flex items-center justify-between">
             <div class="flex items-center gap-2">
-                <img src="/media?path=${encodeURIComponent(s.p1.thumb_path)}" class="w-11 h-11 rounded-full object-cover"/>
+                <img src="/media?path=${encodeURIComponent(s.p1.thumb_path)}" loading="lazy" decoding="async" class="w-11 h-11 rounded-full object-cover"/>
                 <span class="text-xs font-extrabold">${s.similarity}%</span>
-                <img src="/media?path=${encodeURIComponent(s.p2.thumb_path)}" class="w-11 h-11 rounded-full object-cover"/>
+                <img src="/media?path=${encodeURIComponent(s.p2.thumb_path)}" loading="lazy" decoding="async" class="w-11 h-11 rounded-full object-cover"/>
             </div>
             <button onclick="quickMergePair(${s.p1.person_id}, ${s.p2.person_id})" class="plum-btn text-xs font-bold px-3 py-1.5 rounded-full">Fusionner</button>
         </div>`).join('');
@@ -526,6 +587,43 @@ async function quickMergePair(a, b) {
 
 let _personTimelineData = null;
 let _personFaceEditMode = false;
+
+const _GRID_PAGE_CHUNK = 120;
+
+function _renderPagedMediaBatchGrid(gridId, items) {
+    const gridEl = document.getElementById(gridId);
+    if (!gridEl) return;
+    const rawList = Array.isArray(items) ? items : [];
+    const list = typeof applyInteriorCustomOrder === 'function' ? applyInteriorCustomOrder(rawList) : rawList;
+    currentGalleryItems = list;
+    const firstChunk = list.slice(0, _GRID_PAGE_CHUNK);
+    appendMediaBatchToContainer(gridId, firstChunk, 0, true);
+    let shown = firstChunk.length;
+    const ensureLoadMore = () => {
+        const old = document.getElementById(`${gridId}-load-more`);
+        if (old) old.remove();
+        if (shown >= list.length) return;
+        const wrap = document.createElement('div');
+        wrap.id = `${gridId}-load-more`;
+        wrap.className = 'flex justify-center pt-4 pb-2';
+        const rem = list.length - shown;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ui-pill hover:bg-[var(--bg-hover)] px-6 py-2.5 rounded-full text-xs font-extrabold shadow-sm cursor-pointer';
+        btn.textContent = `Afficher plus (+${rem} restant${rem > 1 ? 's' : ''})`;
+        btn.onclick = () => {
+            const nextEnd = Math.min(list.length, shown + _GRID_PAGE_CHUNK);
+            if (nextEnd > shown) {
+                appendMediaBatchToContainer(gridId, list.slice(shown, nextEnd), shown, false);
+                shown = nextEnd;
+            }
+            ensureLoadMore();
+        };
+        wrap.appendChild(btn);
+        gridEl.appendChild(wrap);
+    };
+    ensureLoadMore();
+}
 
 function _renderPersonTimelineGrid() {
     const gridEl = document.getElementById('tl-faces-grid');
@@ -542,9 +640,15 @@ function _renderPersonTimelineGrid() {
     if (_personFaceEditMode) {
         gridEl.className = 'grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-3.5';
         const faces = _personTimelineData.faces || [];
-        gridEl.innerHTML = faces.length ? faces.map(f => {
-            const sEnc = encodeURIComponent(f.source_path || f.dest_path);
-            const dEnc = encodeURIComponent(f.dest_path);
+        if (!faces.length) {
+            gridEl.innerHTML = `<div class="col-span-full ui-card rounded-3xl p-8 text-center text-sm font-semibold opacity-60">Aucun visage détecté.</div>`;
+            return;
+        }
+        gridEl.innerHTML = '';
+        let shown = 0;
+        const renderFaceCard = f => {
+            const sEnc = typeof encodeSafeArg === 'function' ? encodeSafeArg(f.source_path || f.dest_path) : encodeURIComponent(f.source_path || f.dest_path).replace(/'/g, '%27');
+            const dEnc = typeof encodeSafeArg === 'function' ? encodeSafeArg(f.dest_path) : encodeURIComponent(f.dest_path).replace(/'/g, '%27');
             const isChk = selectedFaceIds.has(f.face_id);
             return `
             <div class="group flex flex-col">
@@ -561,7 +665,30 @@ function _renderPersonTimelineGrid() {
                 </div>
                 <div class="text-[11px] opacity-60 font-semibold text-center pt-1.5 truncate">${formatDate(f.timestamp)}</div>
             </div>`;
-        }).join('') : `<div class="col-span-full ui-card rounded-3xl p-8 text-center text-sm font-semibold opacity-60">Aucun visage détecté.</div>`;
+        };
+        const appendFaceChunk = () => {
+            const old = document.getElementById('tl-faces-load-more');
+            if (old) old.remove();
+            const nextEnd = Math.min(faces.length, shown + _GRID_PAGE_CHUNK);
+            if (nextEnd > shown) {
+                gridEl.insertAdjacentHTML('beforeend', faces.slice(shown, nextEnd).map(renderFaceCard).join(''));
+                shown = nextEnd;
+            }
+            if (shown < faces.length) {
+                const rem = faces.length - shown;
+                const wrap = document.createElement('div');
+                wrap.id = 'tl-faces-load-more';
+                wrap.className = 'col-span-full flex justify-center pt-3';
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'ui-pill hover:bg-[var(--bg-hover)] px-6 py-2 rounded-full text-xs font-extrabold cursor-pointer';
+                btn.textContent = `Afficher plus (+${rem} restant${rem > 1 ? 's' : ''})`;
+                btn.onclick = appendFaceChunk;
+                wrap.appendChild(btn);
+                gridEl.appendChild(wrap);
+            }
+        };
+        appendFaceChunk();
         return;
     }
 
@@ -569,7 +696,7 @@ function _renderPersonTimelineGrid() {
     currentGalleryItems = items;
     lightboxIsCustomItem = false;
     gridEl.className = 'space-y-6';
-    appendMediaBatchToContainer('tl-faces-grid', items, 0, true);
+    _renderPagedMediaBatchGrid('tl-faces-grid', items);
     if (typeof updateFloatingGroupPill === 'function') updateFloatingGroupPill();
 }
 
@@ -591,6 +718,10 @@ async function openTimeline(pid) {
     if (typeof _syncTopbarOptionsButton === 'function') _syncTopbarOptionsButton();
 
     const pRes = await fetch('/api/persons');
+    if (!pRes.ok) {
+        if (typeof showAppToast === 'function') showAppToast("Impossible de charger la liste des personnes.", 'error');
+        return;
+    }
     const pData = await pRes.json();
     document.getElementById('tl-target-person-select').innerHTML = '<option value="">-- Choisir une personne --</option>' +
         (pData.persons||[]).filter(x => x.person_id !== pid).map(x => `<option value="${x.person_id}">${escapeHtml(x.name)}</option>`).join('');
@@ -598,6 +729,10 @@ async function openTimeline(pid) {
     const sortBy = document.getElementById('gal-sort-by')?.value || 'date';
     const sortOrd = document.getElementById('gal-sort-order')?.value || 'desc';
     const res = await fetch(`/api/person/${pid}/timeline?sort_by=${encodeURIComponent(sortBy)}&sort_order=${encodeURIComponent(sortOrd)}`);
+    if (!res.ok) {
+        if (typeof showAppToast === 'function') showAppToast("Impossible de charger la chronologie de cette personne.", 'error');
+        return;
+    }
     const d = await res.json();
     if (currentTab !== 'faces' || currentTimelinePersonId !== pid) return;
     _personTimelineData = d;
@@ -634,15 +769,23 @@ function closeTimeline() {
 async function reassignSelectedFaces(action) {
     if (!selectedFaceIds.size) return;
     const tPid = document.getElementById('tl-target-person-select').value;
-    await fetch('/api/faces/reassign', {
+    const res = await fetch('/api/faces/reassign', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({face_ids:Array.from(selectedFaceIds), action, target_person_id: tPid ? parseInt(tPid,10) : null})
     });
+    if (!res.ok) {
+        if (typeof showAppToast === 'function') showAppToast("Échec de la réassignation des visages.", 'error');
+        return;
+    }
     openTimeline(currentTimelinePersonId);
 }
 
 async function syncExifNow() {
     const res = await fetch('/api/faces/sync_exif', {method:'POST'});
+    if (!res.ok) {
+        if (typeof showAppToast === 'function') showAppToast("Échec de la synchronisation EXIF.", 'error');
+        return;
+    }
     const d = await res.json();
     alert(`${d.synced_photos} fichiers synchronisés dans l'EXIF/XMP.`);
 }
@@ -665,6 +808,499 @@ let selectedPlacesMonths = [];
 let selectedPlacesContents = [];
 let selectedPlacesPeriods = [];
 let _lastMapPointsForFit = [];
+let _lastZonePlacesForMap = [];
+let _mapBoundaryMode = 'AUTO'; // 'AUTO' | 'countries' | 'regions' | 'departements'
+let _mapAdminLayer = null;
+let _mapSelectionHighlightLayer = null;
+let _selectedMapZone = null; // { id, name, level, iso, feature }
+let _mapActiveBoundaryLevel = 'countries';
+let _mapBoundaryFetchTimer = null;
+let _mapBoundaryReqSeq = 0;
+const _MAP_BOUNDARY_CACHE_MAX = 24;
+const _mapBoundaryGeoCache = new Map();
+
+function _pointInRing(x, y, ring) {
+    if (!Array.isArray(ring) || ring.length < 3) return false;
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = ring[i][0], yi = ring[i][1];
+        const xj = ring[j][0], yj = ring[j][1];
+        const intersect = ((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi);
+        if (intersect) inside = !inside;
+    }
+    return inside;
+}
+
+function _pointInPolygonCoords(x, y, rings) {
+    if (!Array.isArray(rings) || !rings.length || !_pointInRing(x, y, rings[0])) return false;
+    for (let r = 1; r < rings.length; r++) {
+        if (_pointInRing(x, y, rings[r])) return false;
+    }
+    return true;
+}
+
+function _pointInGeoJsonFeature(lat, lon, feature) {
+    if (!feature || !feature.geometry) return false;
+    const x = Number(lon), y = Number(lat);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const bbox = feature.properties?.bbox;
+    if (Array.isArray(bbox) && bbox.length >= 4) {
+        if (x < bbox[0] || x > bbox[2] || y < bbox[1] || y > bbox[3]) return false;
+    }
+    const geom = feature.geometry;
+    if (geom.type === 'Polygon') {
+        return _pointInPolygonCoords(x, y, geom.coordinates);
+    }
+    if (geom.type === 'MultiPolygon') {
+        for (let p = 0; p < (geom.coordinates || []).length; p++) {
+            if (_pointInPolygonCoords(x, y, geom.coordinates[p])) return true;
+        }
+    }
+    return false;
+}
+
+function _ringBbox(ring) {
+    let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+    for (let i = 0; i < ring.length; i++) {
+        const lon = Number(ring[i][0]);
+        const lat = Number(ring[i][1]);
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+    }
+    if (!Number.isFinite(minLon)) return null;
+    return { minLon, minLat, maxLon, maxLat };
+}
+
+function _getSmartFeatureBounds(feature, fallbackLayer = null) {
+    if (typeof L === 'undefined') return null;
+    const geom = feature?.geometry;
+    if (geom && geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates) && geom.coordinates.length > 1) {
+        const boxes = [];
+        for (let i = 0; i < geom.coordinates.length; i++) {
+            const outer = geom.coordinates[i]?.[0];
+            if (!Array.isArray(outer) || outer.length < 3) continue;
+            const b = _ringBbox(outer);
+            if (!b) continue;
+            const spanLon = b.maxLon - b.minLon;
+            const spanLat = b.maxLat - b.minLat;
+            if (spanLon > 180) continue;
+            boxes.push({ ...b, area: Math.max(0.01, spanLon) * Math.max(0.01, spanLat) });
+        }
+        if (boxes.length) {
+            boxes.sort((a, b) => b.area - a.area);
+            const primary = boxes[0];
+            const cLon = (primary.minLon + primary.maxLon) / 2;
+            const cLat = (primary.minLat + primary.maxLat) / 2;
+            // Inclut les îles proches (ex. Corse) sans dilater la vue avec les DROM-COM lointains
+            let uMinLon = primary.minLon, uMinLat = primary.minLat, uMaxLon = primary.maxLon, uMaxLat = primary.maxLat;
+            for (let i = 1; i < boxes.length; i++) {
+                const cand = boxes[i];
+                const mLon = (cand.minLon + cand.maxLon) / 2;
+                const mLat = (cand.minLat + cand.maxLat) / 2;
+                if (Math.abs(mLon - cLon) <= 12 && Math.abs(mLat - cLat) <= 10) {
+                    uMinLon = Math.min(uMinLon, cand.minLon);
+                    uMinLat = Math.min(uMinLat, cand.minLat);
+                    uMaxLon = Math.max(uMaxLon, cand.maxLon);
+                    uMaxLat = Math.max(uMaxLat, cand.maxLat);
+                }
+            }
+            return L.latLngBounds([uMinLat, uMinLon], [uMaxLat, uMaxLon]);
+        }
+    }
+    if (fallbackLayer?.getBounds) {
+        const b = fallbackLayer.getBounds();
+        if (b && b.isValid && b.isValid()) return b;
+    }
+    const bb = feature?.properties?.bbox;
+    if (Array.isArray(bb) && bb.length >= 4) {
+        return L.latLngBounds([bb[1], bb[0]], [bb[3], bb[2]]);
+    }
+    return null;
+}
+
+function _getMapAccentColor() {
+    const cssAcc = getComputedStyle(document.documentElement).getPropertyValue('--sel-color').trim();
+    return cssAcc || '#10b981';
+}
+
+function _isViewportInFrance(bounds) {
+    if (!bounds || !bounds.isValid || !bounds.isValid()) return false;
+    const c = bounds.getCenter();
+    if (c.lat >= 41.0 && c.lat <= 51.5 && c.lng >= -5.5 && c.lng <= 10.0) return true;
+    return false;
+}
+
+function _resolveEffectiveBoundaryLevel() {
+    if (_mapBoundaryMode !== 'AUTO') return _mapBoundaryMode;
+    if (!leafletMap) return 'countries';
+    const z = leafletMap.getZoom();
+    if (z <= 4) return 'countries';
+    const bounds = leafletMap.getBounds();
+    if (z >= 7 && (_isViewportInFrance(bounds) || _selectedMapZone?.iso === 'FR')) {
+        return 'departements';
+    }
+    return 'regions';
+}
+
+function syncMapBoundaryLevelButtons() {
+    ['AUTO', 'countries', 'regions', 'departements'].forEach(lvl => {
+        const b = document.getElementById(`map-level-btn-${lvl}`);
+        if (b) {
+            b.classList.toggle('nav-item-active', lvl === _mapBoundaryMode);
+            b.classList.toggle('ui-pill', lvl !== _mapBoundaryMode);
+        }
+    });
+}
+
+function setMapBoundaryLevel(mode) {
+    _mapBoundaryMode = ['AUTO', 'countries', 'regions', 'departements'].includes(mode) ? mode : 'AUTO';
+    syncMapBoundaryLevelButtons();
+    if (_mapBoundaryMode === 'departements' && leafletMap) {
+        const b = leafletMap.getBounds();
+        if (!_isViewportInFrance(b) || leafletMap.getZoom() < 5) {
+            leafletMap.setView([46.6, 2.2], 6);
+        }
+    } else if (_mapBoundaryMode === 'regions' && leafletMap && leafletMap.getZoom() < 4) {
+        const center = _selectedMapZone?.feature
+            ? (_getSmartFeatureBounds(_selectedMapZone.feature)?.getCenter() || leafletMap.getCenter())
+            : leafletMap.getCenter();
+        leafletMap.setView(center, 4);
+    }
+    _refreshMapAdminBoundaries(true);
+}
+
+function _getAdminLayerStyle(feature, isHover = false) {
+    const offline = typeof isOfflineModeEnabled === 'function' && isOfflineModeEnabled();
+    const theme = document.documentElement.getAttribute('data-theme') || 'light';
+    const isDark = theme === 'dark' || theme === 'oled';
+    const accent = _getMapAccentColor();
+    const fId = feature?.properties?.id;
+    const isSel = Boolean(_selectedMapZone && fId && _selectedMapZone.id === fId);
+
+    if (isSel) {
+        return {
+            color: accent,
+            weight: 2.5,
+            opacity: 1,
+            fillColor: accent,
+            fillOpacity: offline ? 0.34 : 0.22,
+        };
+    }
+    if (isHover) {
+        return {
+            color: accent,
+            weight: 1.8,
+            opacity: 0.9,
+            fillColor: accent,
+            fillOpacity: offline ? 0.18 : 0.14,
+        };
+    }
+    if (offline) {
+        return {
+            color: isDark ? '#334155' : '#94a3b8',
+            weight: 0.9,
+            opacity: 0.9,
+            fillColor: isDark ? '#1e293b' : '#f1f5f9',
+            fillOpacity: 1,
+        };
+    }
+    return {
+        color: isDark ? '#64748b' : '#475569',
+        weight: 0.85,
+        opacity: 0.38,
+        fillColor: isDark ? '#94a3b8' : '#334155',
+        fillOpacity: 0.02,
+    };
+}
+
+function _renderSelectedZoneHighlightLayer() {
+    if (!leafletMap) return;
+    if (_mapSelectionHighlightLayer) {
+        leafletMap.removeLayer(_mapSelectionHighlightLayer);
+        _mapSelectionHighlightLayer = null;
+    }
+    if (!_selectedMapZone || !_selectedMapZone.feature) return;
+    const accent = _getMapAccentColor();
+    _mapSelectionHighlightLayer = L.geoJSON(_selectedMapZone.feature, {
+        interactive: false,
+        style: () => ({
+            color: accent,
+            weight: 2.8,
+            opacity: 1,
+            fillColor: accent,
+            fillOpacity: 0.18,
+        }),
+    }).addTo(leafletMap);
+}
+
+function refreshMapAdminBoundaryStyles() {
+    if (_mapAdminLayer) {
+        _mapAdminLayer.setStyle(feat => _getAdminLayerStyle(feat, false));
+    }
+    _renderSelectedZoneHighlightLayer();
+}
+
+function _selectMapAdminZone(feature, layer) {
+    const props = feature?.properties || {};
+    const zId = props.id || `${props.level || 'zone'}:${props.name || ''}`;
+    if (_selectedMapZone && _selectedMapZone.id === zId) {
+        clearMapZoneSelection();
+        return;
+    }
+    _selectedMapZone = {
+        id: zId,
+        name: props.name || 'Zone',
+        level: props.level || _mapActiveBoundaryLevel,
+        iso: props.iso || '',
+        country: props.country || (props.level === 'country' ? props.name : ''),
+        feature,
+    };
+    refreshMapAdminBoundaryStyles();
+    renderPlacesOverviewFromCache(true);
+
+    if (props.level === 'country' && _mapBoundaryMode === 'AUTO' && leafletMap) {
+        const z = leafletMap.getZoom();
+        if (z <= 4) {
+            const b = _getSmartFeatureBounds(feature, layer);
+            if (b && b.isValid && b.isValid()) {
+                leafletMap.fitBounds(b, { padding: [20, 20], maxZoom: 6 });
+                if (leafletMap.getZoom() <= 4) {
+                    leafletMap.setView(b.getCenter(), 5);
+                }
+            }
+        }
+    }
+}
+
+function clearMapZoneSelection(reRender = true) {
+    _selectedMapZone = null;
+    _renderSelectedZoneHighlightLayer();
+    if (_mapAdminLayer) {
+        _mapAdminLayer.setStyle(feat => _getAdminLayerStyle(feat, false));
+    }
+    if (reRender) {
+        renderPlacesOverviewFromCache(true);
+    } else {
+        const banner = document.getElementById('map-selected-zone-banner');
+        if (banner) banner.classList.add('hidden');
+    }
+}
+
+function _getFilteredPlacesWithZone(filteredBase) {
+    if (!_selectedMapZone || !_selectedMapZone.feature) {
+        return filteredBase || [];
+    }
+    const out = [];
+    (filteredBase || []).forEach(pl => {
+        const matchedItems = (pl.items || []).filter(pt =>
+            _pointInGeoJsonFeature(pt.latitude, pt.longitude, _selectedMapZone.feature)
+        );
+        if (matchedItems.length > 0) {
+            let latestTs = 0;
+            let hasFav = false;
+            matchedItems.forEach(pt => {
+                if ((pt.timestamp || 0) > latestTs) latestTs = pt.timestamp || 0;
+                if (pt.is_favorite) hasFav = true;
+            });
+            out.push({
+                ...pl,
+                lat: matchedItems[0].latitude,
+                lon: matchedItems[0].longitude,
+                items: matchedItems,
+                count: matchedItems.length,
+                recent_ts: latestTs || pl.recent_ts,
+                has_favorite: hasFav,
+            });
+        }
+    });
+    return out;
+}
+
+function _updateSelectedZoneBanner(zonePlaces, totalMediaCount) {
+    const banner = document.getElementById('map-selected-zone-banner');
+    if (!banner) return;
+    if (!_selectedMapZone) {
+        banner.classList.add('hidden');
+        return;
+    }
+    banner.classList.remove('hidden');
+    const lvlLabels = { country: 'Pays', region: 'Région / État', departement: 'Département' };
+    const badgeEl = document.getElementById('map-selected-zone-badge');
+    const titleEl = document.getElementById('map-selected-zone-title');
+    const statsEl = document.getElementById('map-selected-zone-stats');
+    const photosBtn = document.getElementById('map-selected-zone-photos-btn');
+    if (badgeEl) badgeEl.textContent = lvlLabels[_selectedMapZone.level] || 'Zone';
+    if (titleEl) titleEl.textContent = _selectedMapZone.name || 'Zone sélectionnée';
+    const cityCnt = (zonePlaces || []).length;
+    if (statsEl) {
+        statsEl.textContent = `${cityCnt} ville${cityCnt > 1 ? 's' : ''} · ${totalMediaCount} média${totalMediaCount > 1 ? 's' : ''}`;
+    }
+    if (photosBtn) {
+        photosBtn.classList.toggle('hidden', totalMediaCount <= 0);
+        photosBtn.textContent = `Voir les ${totalMediaCount} photo${totalMediaCount > 1 ? 's' : ''}`;
+    }
+}
+
+function openSelectedMapZonePhotos() {
+    if (!_selectedMapZone || !_selectedMapZone.feature) return;
+    const groupFiltered = typeof filterItemsByActiveCustomGroup === 'function'
+        ? filterItemsByActiveCustomGroup('places', _allPlacesBucketsList, pl => pl.bucket_key)
+        : _allPlacesBucketsList;
+    const filteredBase = _filterPlacesList(groupFiltered);
+    const zonePlaces = _getFilteredPlacesWithZone(filteredBase);
+    const seen = new Set();
+    const rawItems = [];
+    zonePlaces.forEach(pl => {
+        (pl.items || []).forEach(pt => {
+            const k = pt.source_path || pt.dest_path;
+            if (!k || seen.has(k)) return;
+            seen.add(k);
+            rawItems.push(pt);
+        });
+    });
+    if (!rawItems.length) return;
+
+    _openedPlaceBucketIdx = -1;
+    _openedPlaceBucketKey = `zone:${_selectedMapZone.id}`;
+    selectedGalleryPaths.clear();
+    if (typeof updateGalleryBatchBar === 'function') updateGalleryBatchBar();
+    togglePlacesFilterMenu(false);
+    if (typeof _setOptionsDrawerState === 'function') _setOptionsDrawerState('places-options-drawer', 'places-options-btn', false);
+    if (typeof applyPageDefaultOptions === 'function') applyPageDefaultOptions('place_single', false);
+
+    const overview = document.getElementById('map-overview-panel');
+    const single = document.getElementById('place-single-panel');
+    if (overview) overview.classList.add('hidden');
+    if (single) single.classList.remove('hidden');
+    if (typeof _syncTopbarOptionsButton === 'function') _syncTopbarOptionsButton();
+
+    const titleEl = document.getElementById('single-place-title');
+    const subEl = document.getElementById('single-place-subtitle');
+    const cntEl = document.getElementById('single-place-count');
+    if (titleEl) titleEl.textContent = _selectedMapZone.name || 'Zone';
+    if (subEl) {
+        const subParts = [`${zonePlaces.length} ville${zonePlaces.length > 1 ? 's' : ''}`];
+        if (_selectedMapZone.country && _selectedMapZone.country !== _selectedMapZone.name) {
+            subParts.push(_selectedMapZone.country);
+        }
+        subEl.textContent = subParts.join(' · ');
+        subEl.classList.remove('hidden');
+    }
+
+    const sortedItems = _sortSinglePlaceItems(rawItems);
+    if (cntEl) cntEl.textContent = `${sortedItems.length} élément${sortedItems.length > 1 ? 's' : ''}`;
+    currentGalleryItems = sortedItems;
+    lightboxIsCustomItem = false;
+    const gridEl = document.getElementById('place-single-grid');
+    if (gridEl) {
+        gridEl.className = 'space-y-6';
+        _renderPagedMediaBatchGrid('place-single-grid', sortedItems);
+    }
+    if (typeof updateFloatingGroupPill === 'function') updateFloatingGroupPill();
+}
+
+async function _fetchBoundaryGeoJson(level, bboxStr) {
+    const key = level === 'countries' ? 'countries' : `${level}|${bboxStr}`;
+    if (_mapBoundaryGeoCache.has(key)) {
+        const hit = _mapBoundaryGeoCache.get(key);
+        _mapBoundaryGeoCache.delete(key);
+        _mapBoundaryGeoCache.set(key, hit);
+        return hit;
+    }
+    const url = level === 'countries'
+        ? '/static/vendor/map/world_countries.geojson'
+        : `/api/map/boundaries?level=${encodeURIComponent(level)}&bbox=${encodeURIComponent(bboxStr)}`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (_mapBoundaryGeoCache.size >= _MAP_BOUNDARY_CACHE_MAX) {
+        const oldestKey = _mapBoundaryGeoCache.keys().next().value;
+        if (oldestKey !== undefined) _mapBoundaryGeoCache.delete(oldestKey);
+    }
+    _mapBoundaryGeoCache.set(key, data);
+    return data;
+}
+
+function _scheduleMapBoundaryRefresh(immediate = false) {
+    clearTimeout(_mapBoundaryFetchTimer);
+    if (immediate) {
+        _refreshMapAdminBoundaries(false);
+    } else {
+        _mapBoundaryFetchTimer = setTimeout(() => _refreshMapAdminBoundaries(false), 140);
+    }
+}
+
+async function _refreshMapAdminBoundaries(force = false) {
+    if (!leafletMap || typeof L === 'undefined') return;
+    const effLevel = _resolveEffectiveBoundaryLevel();
+    _mapActiveBoundaryLevel = effLevel;
+
+    let bboxStr = '';
+    if (effLevel !== 'countries') {
+        const b = leafletMap.getBounds();
+        if (b && b.isValid && b.isValid()) {
+            const minLon = Math.max(-180, Math.floor((b.getWest() - 2) * 2) / 2);
+            const minLat = Math.max(-90, Math.floor((b.getSouth() - 2) * 2) / 2);
+            const maxLon = Math.min(180, Math.ceil((b.getEast() + 2) * 2) / 2);
+            const maxLat = Math.min(90, Math.ceil((b.getNorth() + 2) * 2) / 2);
+            bboxStr = `${minLon},${minLat},${maxLon},${maxLat}`;
+        }
+    }
+
+    const reqKey = effLevel === 'countries' ? 'countries' : `${effLevel}|${bboxStr}`;
+    if (!force && _mapAdminLayer && _mapAdminLayer._phototoReqKey === reqKey) {
+        return;
+    }
+
+    const seq = ++_mapBoundaryReqSeq;
+    const geo = await _fetchBoundaryGeoJson(effLevel, bboxStr);
+    if (seq !== _mapBoundaryReqSeq || !geo || !leafletMap) return;
+
+    if (_mapAdminLayer) {
+        leafletMap.removeLayer(_mapAdminLayer);
+        _mapAdminLayer = null;
+    }
+
+    _mapAdminLayer = L.geoJSON(geo, {
+        smoothFactor: 1.0,
+        style: feat => _getAdminLayerStyle(feat, false),
+        onEachFeature: (feat, layer) => {
+            const props = feat?.properties || {};
+            const labelName = props.name || '';
+            if (labelName) {
+                const extra = (props.level === 'region' && props.country && props.country !== labelName)
+                    ? `${labelName} · ${props.country}`
+                    : labelName;
+                layer.bindTooltip(escapeHtml(extra), { sticky: true, direction: 'top', className: 'phototo-offline-country-tip' });
+            }
+            layer.on({
+                mouseover: (ev) => {
+                    const target = ev.target;
+                    target.setStyle(_getAdminLayerStyle(feat, true));
+                    if (target.bringToFront) target.bringToFront();
+                },
+                mouseout: (ev) => {
+                    if (_mapAdminLayer) _mapAdminLayer.resetStyle(ev.target);
+                    if (_mapSelectionHighlightLayer && _mapSelectionHighlightLayer.bringToFront) {
+                        _mapSelectionHighlightLayer.bringToFront();
+                    }
+                },
+                click: (ev) => {
+                    L.DomEvent.stopPropagation(ev);
+                    _selectMapAdminZone(feat, ev.target);
+                },
+            });
+        },
+    }).addTo(leafletMap);
+    _mapAdminLayer._phototoReqKey = reqKey;
+    if (_mapAdminLayer.bringToBack) {
+        _mapAdminLayer.bringToBack();
+    }
+    _renderSelectedZoneHighlightLayer();
+}
 
 function syncPlacesLayoutSizeButtons() {
     ['GRID', 'LIST'].forEach(l => {
@@ -674,16 +1310,32 @@ function syncPlacesLayoutSizeButtons() {
             b.classList.toggle('ui-pill', l !== placesLayout);
         }
     });
-    ['SM', 'MD', 'LG'].forEach(s => {
-        const b = document.getElementById(`places-size-btn-${s}`);
-        if (b) {
-            b.classList.toggle('nav-item-active', s === placesSize);
-            b.classList.toggle('ui-pill', s !== placesSize);
-        }
-    });
+    const sl = document.getElementById('places-size-slider');
+    if (sl) {
+        sl.value = String(typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(placesSize) : 3);
+        if (typeof syncSizeSliderTrack === 'function') syncSizeSliderTrack(sl);
+    }
+    if (typeof syncListColsUI === 'function' && typeof getListColsPref === 'function') {
+        syncListColsUI('places-list-cols-wrap', placesLayout === 'LIST', getListColsPref('places', 2));
+    }
 }
 
 let _worldMapExpanded = false;
+
+function _ensureLeafletMapInitialized() {
+    if (leafletMap || typeof L === 'undefined') return false;
+    const mapEl = document.getElementById('world-map');
+    if (!mapEl) return false;
+    leafletMap = L.map('world-map').setView([46.6, 1.88], 5);
+    phototoAttachMapBaseLayers(leafletMap, { interactive: false, skipVector: true });
+    markerCluster = L.markerClusterGroup({ chunkedLoading: true });
+    leafletMap.addLayer(markerCluster);
+    leafletMap.on('moveend zoomend', () => {
+        _scheduleMapBoundaryRefresh(false);
+        if (mapFilterByViewport) renderPlacesOverviewFromCache(false);
+    });
+    return true;
+}
 
 function toggleWorldMapExpanded(forceState = null) {
     const next = forceState === null ? !_worldMapExpanded : !!forceState;
@@ -701,32 +1353,38 @@ function toggleWorldMapExpanded(forceState = null) {
         renderPlacesOverviewFromCache(false);
     }
     if (_worldMapExpanded) {
+        const created = _ensureLeafletMapInitialized();
+        if (created) {
+            _syncMapMarkersToPlaces(_lastZonePlacesForMap);
+        } else if (typeof refreshLeafletOfflineLayers === 'function') {
+            refreshLeafletOfflineLayers();
+        }
         if (leafletMap && mapHeightMode !== 'HIDE') {
-            setTimeout(() => leafletMap.invalidateSize(), 140);
-        } else if (typeof loadWorldMap === 'function') {
+            setTimeout(() => {
+                leafletMap.invalidateSize();
+                _scheduleMapBoundaryRefresh(true);
+            }, 140);
+        }
+        if (_allPlacesBucketsList.length === 0 && typeof loadWorldMap === 'function') {
             loadWorldMap(false);
         }
     }
 }
 
 function syncMapHeightButtons() {
-    const heights = { SM: '220px', MD: '380px', LG: '540px' };
+    const heights = { 1: '220px', 2: '295px', 3: '380px', 4: '470px', 5: '560px', SM: '220px', MD: '380px', LG: '540px' };
     const cardEl = document.getElementById('world-map-card');
     if (cardEl) {
         cardEl.classList.toggle('hidden', !_worldMapExpanded);
     }
     const mapEl = document.getElementById('world-map');
+    const lvl = typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(mapHeightMode) : 3;
     if (mapEl) {
         mapEl.classList.remove('hidden');
-        mapEl.style.height = heights[mapHeightMode] || '380px';
+        mapEl.style.height = heights[mapHeightMode] || heights[lvl] || '380px';
     }
-    ['SM', 'MD', 'LG'].forEach(k => {
-        const b = document.getElementById(`map-height-btn-${k}`);
-        if (b) {
-            b.classList.toggle('nav-item-active', k === mapHeightMode);
-            b.classList.toggle('ui-pill', k !== mapHeightMode);
-        }
-    });
+    const hSlider = document.getElementById('map-height-slider');
+    if (hSlider && mapHeightMode !== 'HIDE') hSlider.value = String(lvl);
     const vpBtn = document.getElementById('map-viewport-filter-btn');
     if (vpBtn) {
         vpBtn.classList.toggle('nav-item-active', mapFilterByViewport);
@@ -735,10 +1393,14 @@ function syncMapHeightButtons() {
 }
 
 function setMapHeightMode(mode) {
-    mapHeightMode = ['SM', 'MD', 'LG'].includes(mode) ? mode : 'MD';
+    mapHeightMode = String(typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(mode) : 3);
     localStorage.setItem('phototo_map_height', mapHeightMode);
     _worldMapExpanded = true;
     syncMapHeightButtons();
+    if (_ensureLeafletMapInitialized()) {
+        _syncMapMarkersToPlaces(_lastZonePlacesForMap);
+        _scheduleMapBoundaryRefresh(true);
+    }
     if (typeof renderPlacesOverviewFromCache === 'function') {
         renderPlacesOverviewFromCache(false);
     }
@@ -754,6 +1416,7 @@ function toggleMapViewportFilter() {
 }
 
 function fitWorldMapToMarkers() {
+    if (!leafletMap) toggleWorldMapExpanded(true);
     if (!leafletMap) return;
     if (mapHeightMode === 'HIDE') {
         setMapHeightMode('MD');
@@ -780,8 +1443,8 @@ function setPlacesLayout(layout) {
 }
 
 function setPlacesSize(size) {
-    placesSize = size;
-    localStorage.setItem('phototo_places_size', size);
+    placesSize = String(typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(size) : 3);
+    localStorage.setItem('phototo_places_size', placesSize);
     syncPlacesLayoutSizeButtons();
     renderPlacesOverviewFromCache(false);
 }
@@ -994,13 +1657,17 @@ function _comparePlaceItems(a, b, sortBy = 'content', sortOrder = 'desc') {
 }
 
 function getPlacesGridClass() {
+    const lvl = typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(placesSize) : 3;
     if (placesLayout === 'LIST') {
-        if (placesSize === 'SM') return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2';
-        if (placesSize === 'LG') return 'grid grid-cols-1 lg:grid-cols-2 gap-4';
+        if (typeof getListGridClassForCols === 'function' && typeof getListColsPref === 'function') {
+            return getListGridClassForCols(getListColsPref('places', 2), '', 'gap-2.5');
+        }
         return 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3';
     }
-    if (placesSize === 'SM') return 'grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2.5';
-    if (placesSize === 'LG') return 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5';
+    if (lvl <= 1) return 'grid grid-cols-5 sm:grid-cols-7 md:grid-cols-9 lg:grid-cols-12 gap-2';
+    if (lvl === 2) return 'grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2.5';
+    if (lvl === 4) return 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5';
+    if (lvl >= 5) return 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-6';
     return 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4';
 }
 
@@ -1041,10 +1708,11 @@ function renderPlaceCardHTML(pl) {
     const cnt = Number(pl.count) || 0;
     const pinSvg = `<svg class="w-2.5 h-2.5 shrink-0 opacity-90" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
 
+    const pSzLvl = typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(placesSize) : 3;
     if (placesLayout === 'LIST') {
-        const thumbCls = placesSize === 'SM' ? 'w-10 h-10 rounded-xl' : (placesSize === 'LG' ? 'w-24 h-24 rounded-2xl' : 'w-16 h-16 rounded-2xl');
-        const padCls = placesSize === 'SM' ? 'p-2 gap-2.5 rounded-2xl' : (placesSize === 'LG' ? 'p-3.5 gap-4 rounded-3xl' : 'p-2.5 gap-3.5 rounded-2xl');
-        const titleCls = placesSize === 'SM' ? 'text-xs' : (placesSize === 'LG' ? 'text-base' : 'text-sm');
+        const thumbCls = pSzLvl <= 2 ? 'w-10 h-10 rounded-xl' : (pSzLvl >= 4 ? 'w-24 h-24 rounded-2xl' : 'w-16 h-16 rounded-2xl');
+        const padCls = pSzLvl <= 2 ? 'p-2 gap-2.5 rounded-2xl' : (pSzLvl >= 4 ? 'p-3.5 gap-4 rounded-3xl' : 'p-2.5 gap-3.5 rounded-2xl');
+        const titleCls = pSzLvl <= 2 ? 'text-xs' : (pSzLvl >= 4 ? 'text-base' : 'text-sm');
         const dateStr = pl.recent_ts ? new Date(pl.recent_ts * 1000).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
         const metaParts = [`${cnt} élément${cnt > 1 ? 's' : ''}`, subTxt, dateStr].filter(Boolean).join(' · ');
 
@@ -1060,8 +1728,8 @@ function renderPlaceCardHTML(pl) {
         </div>`;
     }
 
-    const radiusCls = placesSize === 'LG' ? 'rounded-[24px]' : (placesSize === 'SM' ? 'rounded-[16px]' : 'rounded-[20px]');
-    const nameTxtCls = placesSize === 'LG' ? 'text-sm' : (placesSize === 'SM' ? 'text-[11px]' : 'text-xs');
+    const radiusCls = pSzLvl >= 4 ? 'rounded-[24px]' : (pSzLvl <= 2 ? 'rounded-[16px]' : 'rounded-[20px]');
+    const nameTxtCls = pSzLvl >= 4 ? 'text-sm' : (pSzLvl <= 2 ? 'text-[11px]' : 'text-xs');
 
     return `
     <div onclick="openSinglePlaceView(${idx})" class="place-card cursor-pointer group flex flex-col">
@@ -1080,16 +1748,31 @@ function renderPlaceCardHTML(pl) {
 }
 
 function _syncMapMarkersToPlaces(filteredPlaces) {
-    if (!leafletMap || !markerCluster) return;
+    _lastZonePlacesForMap = filteredPlaces || [];
     const pts = [];
-    (filteredPlaces || []).forEach(pl => {
+    _lastZonePlacesForMap.forEach(pl => {
         (pl.items || []).forEach(pt => pts.push({ pt, pl }));
     });
     _lastMapPointsForFit = pts.map(x => x.pt);
+    const _MAX_MAP_MARKERS = 4000;
+    let displayPts = pts;
+    if (pts.length > _MAX_MAP_MARKERS) {
+        const step = pts.length / _MAX_MAP_MARKERS;
+        displayPts = [];
+        for (let i = 0; i < _MAX_MAP_MARKERS; i++) {
+            displayPts.push(pts[Math.floor(i * step)]);
+        }
+    }
+    const sumEl = document.getElementById('map-toolbar-summary');
+    if (sumEl) {
+        const capHint = displayPts.length < pts.length ? ` (${displayPts.length} affichés)` : '';
+        sumEl.textContent = `Carte interactive · ${pts.length} point${pts.length > 1 ? 's' : ''}${capHint} sur ${_lastZonePlacesForMap.length} lieu${_lastZonePlacesForMap.length > 1 ? 'x' : ''}`;
+    }
+    if (!leafletMap || !markerCluster) return;
     markerCluster.clearLayers();
-    const markers = pts.map(({ pt, pl }) => {
-        const sEnc = encodeURIComponent(pt.source_path || pt.dest_path);
-        const dEnc = encodeURIComponent(pt.dest_path);
+    const markers = displayPts.map(({ pt, pl }) => {
+        const sEnc = typeof encodeSafeArg === 'function' ? encodeSafeArg(pt.source_path || pt.dest_path) : encodeURIComponent(pt.source_path || pt.dest_path).replace(/'/g, '%27');
+        const dEnc = typeof encodeSafeArg === 'function' ? encodeSafeArg(pt.dest_path) : encodeURIComponent(pt.dest_path).replace(/'/g, '%27');
         const placeName = escapeHtml(pl.city || pl.label || 'Lieu localisé');
         const popupHtml = `
             <div class="space-y-1.5 w-44">
@@ -1104,18 +1787,15 @@ function _syncMapMarkersToPlaces(filteredPlaces) {
         return L.marker([pt.latitude, pt.longitude]).bindPopup(popupHtml);
     });
     markerCluster.addLayers(markers);
-    const sumEl = document.getElementById('map-toolbar-summary');
-    if (sumEl) {
-        sumEl.textContent = `Carte interactive · ${pts.length} point${pts.length > 1 ? 's' : ''} sur ${(filteredPlaces || []).length} lieu${(filteredPlaces || []).length > 1 ? 'x' : ''}`;
-    }
 }
 
 function renderWorldMapCompactCardHTML(placesCount, mediaCount) {
     const subText = `${placesCount} lieu${placesCount > 1 ? 'x' : ''} · ${mediaCount} média${mediaCount > 1 ? 's' : ''}`;
+    const pSzLvl = typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(placesSize) : 3;
     if (placesLayout === 'LIST') {
-        const thumbCls = placesSize === 'SM' ? 'w-10 h-10 rounded-xl' : (placesSize === 'LG' ? 'w-24 h-24 rounded-2xl' : 'w-16 h-16 rounded-2xl');
-        const padCls = placesSize === 'SM' ? 'p-2 gap-2.5 rounded-2xl' : (placesSize === 'LG' ? 'p-3.5 gap-4 rounded-3xl' : 'p-2.5 gap-3.5 rounded-2xl');
-        const titleCls = placesSize === 'SM' ? 'text-xs' : (placesSize === 'LG' ? 'text-base' : 'text-sm');
+        const thumbCls = pSzLvl <= 2 ? 'w-10 h-10 rounded-xl' : (pSzLvl >= 4 ? 'w-24 h-24 rounded-2xl' : 'w-16 h-16 rounded-2xl');
+        const padCls = pSzLvl <= 2 ? 'p-2 gap-2.5 rounded-2xl' : (pSzLvl >= 4 ? 'p-3.5 gap-4 rounded-3xl' : 'p-2.5 gap-3.5 rounded-2xl');
+        const titleCls = pSzLvl <= 2 ? 'text-xs' : (pSzLvl >= 4 ? 'text-base' : 'text-sm');
         return `
         <div id="world-map-compact-card" onclick="toggleWorldMapExpanded(true)"
              class="ui-card flex items-center ${padCls} cursor-pointer transition-all hover:bg-[var(--bg-hover)] group">
@@ -1132,8 +1812,8 @@ function renderWorldMapCompactCardHTML(placesCount, mediaCount) {
         </div>`;
     }
 
-    const radiusCls = placesSize === 'LG' ? 'rounded-[24px]' : (placesSize === 'SM' ? 'rounded-[16px]' : 'rounded-[20px]');
-    const nameTxtCls = placesSize === 'LG' ? 'text-sm' : (placesSize === 'SM' ? 'text-[11px]' : 'text-xs');
+    const radiusCls = pSzLvl >= 4 ? 'rounded-[24px]' : (pSzLvl <= 2 ? 'rounded-[16px]' : 'rounded-[20px]');
+    const nameTxtCls = pSzLvl >= 4 ? 'text-sm' : (pSzLvl <= 2 ? 'text-[11px]' : 'text-xs');
     const placesCountLabel = `${placesCount} lieu${placesCount > 1 ? 'x' : ''}`;
     return `
     <div id="world-map-compact-card" onclick="toggleWorldMapExpanded(true)"
@@ -1171,20 +1851,26 @@ function renderPlacesOverviewFromCache(syncMarkers = true) {
         ? filterItemsByActiveCustomGroup('places', _allPlacesBucketsList, pl => pl.bucket_key)
         : _allPlacesBucketsList;
     const filteredBase = _filterPlacesList(groupFiltered);
+    const zoneFiltered = _getFilteredPlacesWithZone(filteredBase);
+    _lastZonePlacesForMap = zoneFiltered;
 
     if (syncMarkers) {
-        _syncMapMarkersToPlaces(filteredBase);
+        _syncMapMarkersToPlaces(zoneFiltered);
     }
 
-    let viewportFiltered = filteredBase;
+    let viewportFiltered = zoneFiltered;
     if (mapFilterByViewport && leafletMap && mapHeightMode !== 'HIDE') {
         const bounds = leafletMap.getBounds();
         if (bounds && bounds.isValid()) {
-            viewportFiltered = filteredBase.filter(pl => bounds.contains([pl.lat, pl.lon]));
+            viewportFiltered = zoneFiltered.filter(pl =>
+                (pl.items || []).some(pt => bounds.contains([pt.latitude, pt.longitude]))
+                || bounds.contains([pl.lat, pl.lon])
+            );
         }
     }
 
     const totalMediaCount = viewportFiltered.reduce((acc, pl) => acc + (Number(pl.count) || 0), 0);
+    _updateSelectedZoneBanner(viewportFiltered, totalMediaCount);
     const statsEl = document.getElementById('map-stats-label');
     if (statsEl) {
         statsEl.textContent = `${viewportFiltered.length} lieu${viewportFiltered.length > 1 ? 'x' : ''} · ${totalMediaCount} média${totalMediaCount > 1 ? 's' : ''}`;
@@ -1199,7 +1885,11 @@ function renderPlacesOverviewFromCache(syncMarkers = true) {
     if (!sorted.length) {
         const hasGrp = typeof activeCustomGroupId !== 'undefined' && activeCustomGroupId.places !== null;
         let emptyMsg = 'Aucun média géolocalisé pour le moment. Cliquez sur « Ajouter » pour localiser vos photos.';
-        if (mapFilterByViewport && filteredBase.length > 0) emptyMsg = 'Aucun lieu dans la zone actuellement visible sur la carte.';
+        if (_selectedMapZone) {
+            const safeZoneName = typeof escapeHtml === 'function' ? escapeHtml(_selectedMapZone.name) : String(_selectedMapZone.name || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            emptyMsg = `Aucun média géolocalisé dans « ${safeZoneName} ».`;
+        }
+        else if (mapFilterByViewport && zoneFiltered.length > 0) emptyMsg = 'Aucun lieu dans la zone actuellement visible sur la carte.';
         else if (activeFilterCount > 0) emptyMsg = 'Aucun lieu ne correspond aux filtres sélectionnés.';
         else if (hasGrp) emptyMsg = 'Aucun lieu dans ce groupe.';
         grid.className = `${gridCls} pb-10`;
@@ -1261,7 +1951,8 @@ function closeSinglePlaceView() {
 
 function focusOpenedPlaceOnMap() {
     const pl = _placesBucketsList[_openedPlaceBucketIdx];
-    if (!pl) return;
+    const zone = _selectedMapZone;
+    if (!pl && !zone) return;
     closeSinglePlaceView();
     toggleWorldMapExpanded(true);
     const scroller = document.getElementById('main-scroll-container');
@@ -1269,7 +1960,14 @@ function focusOpenedPlaceOnMap() {
     if (leafletMap) {
         setTimeout(() => {
             leafletMap.invalidateSize();
-            leafletMap.setView([pl.lat, pl.lon], 12);
+            if (pl) {
+                leafletMap.setView([pl.lat, pl.lon], 12);
+            } else if (zone?.feature) {
+                const sb = _getSmartFeatureBounds(zone.feature);
+                if (sb && sb.isValid && sb.isValid()) {
+                    leafletMap.fitBounds(sb, { padding: [20, 20], maxZoom: 10 });
+                }
+            }
         }, 160);
     }
 }
@@ -1331,7 +2029,7 @@ function openSinglePlaceView(idx) {
     const gridEl = document.getElementById('place-single-grid');
     if (gridEl) {
         gridEl.className = 'space-y-6';
-        appendMediaBatchToContainer('place-single-grid', sortedItems, 0, true);
+        _renderPagedMediaBatchGrid('place-single-grid', sortedItems);
     }
     if (typeof updateFloatingGroupPill === 'function') updateFloatingGroupPill();
 }
@@ -1351,24 +2049,34 @@ function _reindexPlacesBuckets(list) {
     }
 }
 
+let _worldMapLoadSeq = 0;
+
 async function loadWorldMap(force) {
+    const mapSeq = ++_worldMapLoadSeq;
     closeSinglePlaceView();
     syncPlacesLayoutSizeButtons();
     syncMapHeightButtons();
-    if (!leafletMap) {
-        leafletMap = L.map('world-map').setView([46.6, 1.88], 5);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(leafletMap);
-        markerCluster = L.markerClusterGroup({chunkedLoading: true});
-        leafletMap.addLayer(markerCluster);
-        leafletMap.on('moveend', () => {
-            if (mapFilterByViewport) renderPlacesOverviewFromCache(false);
-        });
+    syncMapBoundaryLevelButtons();
+    if (force) {
+        clearMapZoneSelection(false);
     }
-    if (mapHeightMode !== 'HIDE') {
-        setTimeout(() => leafletMap.invalidateSize(), 150);
+    if (_worldMapExpanded) {
+        if (!leafletMap) {
+            _ensureLeafletMapInitialized();
+        } else if (typeof refreshLeafletOfflineLayers === 'function') {
+            refreshLeafletOfflineLayers();
+        }
+        _scheduleMapBoundaryRefresh(true);
+        if (leafletMap && mapHeightMode !== 'HIDE') {
+            setTimeout(() => leafletMap.invalidateSize(), 150);
+        }
+    } else if (leafletMap && typeof refreshLeafletOfflineLayers === 'function') {
+        refreshLeafletOfflineLayers();
     }
     const res = await fetch('/api/map/points');
+    if (mapSeq !== _worldMapLoadSeq) return;
     const d = await res.json();
+    if (mapSeq !== _worldMapLoadSeq) return;
     const pts = d.points || [];
 
     const bucketsMap = new Map();
@@ -1420,6 +2128,7 @@ async function loadWorldMap(force) {
     const schedulePlacesMergeRender = () => {
         clearTimeout(reRenderTimer);
         reRenderTimer = setTimeout(() => {
+            if (mapSeq !== _worldMapLoadSeq) return;
             _reindexPlacesBuckets(allPlaces);
             populatePlacesYearFilterOptions();
             renderPlacesOverviewFromCache(true);
@@ -1431,13 +2140,15 @@ async function loadWorldMap(force) {
 
     const queue = allPlaces.filter(pl => !pl._geocoded);
     const worker = async () => {
-        while (queue.length) {
+        while (queue.length && mapSeq === _worldMapLoadSeq) {
             const pl = queue.shift();
             if (!pl) break;
             try {
                 const gRes = await fetch(`/api/map/reverse?lat=${encodeURIComponent(pl.lat)}&lon=${encodeURIComponent(pl.lon)}`);
+                if (mapSeq !== _worldMapLoadSeq) return;
                 if (!gRes.ok) continue;
                 const geo = await gRes.json();
+                if (mapSeq !== _worldMapLoadSeq) return;
                 const city = (geo.city || '').trim();
                 const country = (geo.country || '').trim();
                 const sub = (geo.is_foreign && geo.place_subtitle) ? geo.place_subtitle.trim() : '';
@@ -1486,1072 +2197,3 @@ async function loadWorldMap(force) {
     }
 }
 
-// ==================== DOUBLONS & SIMILAIRES ====================
-
-const _cmpViewState = {
-    dups: {
-        layout: localStorage.getItem('phototo_dups_layout') === 'MASONRY' ? 'MASONRY' : 'GRID',
-        size: localStorage.getItem('phototo_dups_size') || 'MD',
-        autoMode: 'KEEP_ONE',
-        extraPriorities: [],
-        cache: [],
-    },
-    similar: {
-        layout: localStorage.getItem('phototo_similar_layout') === 'MASONRY' ? 'MASONRY' : 'GRID',
-        size: localStorage.getItem('phototo_similar_size') || 'MD',
-        autoMode: 'KEEP_ONE',
-        extraPriorities: [],
-        cache: [],
-    },
-};
-
-function syncComparisonLayoutSizeButtons(kind) {
-    const st = _cmpViewState[kind];
-    if (!st) return;
-    ['GRID', 'MASONRY'].forEach(l => {
-        const b = document.getElementById(`${kind}-layout-btn-${l}`);
-        if (b) {
-            b.classList.toggle('nav-item-active', l === st.layout);
-            b.classList.toggle('ui-pill', l !== st.layout);
-        }
-    });
-    ['SM', 'MD', 'LG'].forEach(s => {
-        const b = document.getElementById(`${kind}-size-btn-${s}`);
-        if (b) {
-            b.classList.toggle('nav-item-active', s === st.size);
-            b.classList.toggle('ui-pill', s !== st.size);
-        }
-    });
-}
-
-function setComparisonLayout(kind, layout) {
-    if (!_cmpViewState[kind]) return;
-    _cmpViewState[kind].layout = layout;
-    localStorage.setItem(`phototo_${kind}_layout`, layout);
-    syncComparisonLayoutSizeButtons(kind);
-    renderComparisonGroupsFromCache(kind);
-}
-
-function setComparisonSize(kind, size) {
-    if (!_cmpViewState[kind]) return;
-    _cmpViewState[kind].size = size;
-    localStorage.setItem(`phototo_${kind}_size`, size);
-    syncComparisonLayoutSizeButtons(kind);
-    renderComparisonGroupsFromCache(kind);
-}
-
-function toggleComparisonSortOrder(kind) {
-    _toggleSortOrderInput(`${kind}-sort-order`, `${kind}-sort-dir-btn`, `${kind}-sort-arrow`, () => onComparisonControlsChanged(kind));
-}
-
-function onComparisonControlsChanged(kind) {
-    renderComparisonGroupsFromCache(kind);
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    syncComparisonLayoutSizeButtons('dups');
-    syncComparisonLayoutSizeButtons('similar');
-});
-
-function togglePageAutoPanel(kind, forceState) {
-    const panel = document.getElementById(`${kind}-auto-panel`);
-    const btn = document.getElementById(`${kind}-auto-btn`);
-    if (!panel) return;
-    const willShow = typeof forceState === 'boolean' ? forceState : panel.classList.contains('hidden');
-    panel.classList.toggle('hidden', !willShow);
-    if (btn) {
-        btn.classList.toggle('nav-item-active', willShow);
-        btn.classList.toggle('ui-pill', !willShow);
-    }
-}
-
-function setPageAutoMode(kind, mode) {
-    const st = _cmpViewState[kind];
-    if (!st) return;
-    st.autoMode = mode === 'KEEP_BOTH' ? 'KEEP_BOTH' : 'KEEP_ONE';
-    const isKeepBoth = st.autoMode === 'KEEP_BOTH';
-    const prioBox = document.getElementById(`${kind}-auto-priority-box`);
-    const chkBox = document.getElementById(`${kind}-auto-checks-box`);
-    if (prioBox) prioBox.classList.toggle('opacity-45', isKeepBoth);
-    if (chkBox) chkBox.classList.toggle('opacity-45', isKeepBoth);
-}
-
-function _getPageAutoPriorities(kind) {
-    const primary = document.getElementById(`${kind}-auto-priority`)?.value || 'BEST_QUALITY';
-    const extras = _cmpViewState[kind]?.extraPriorities || [];
-    return [primary, ...extras].filter(Boolean);
-}
-
-function _renderPageExtraPriorities(kind) {
-    const st = _cmpViewState[kind];
-    if (!st) return;
-    renderExtraPriorityRows(
-        `${kind}-extra-priorities`,
-        `${kind}-add-priority-btn`,
-        st.extraPriorities || [],
-        'onPageExtraPriorityChange',
-        'removePageAutoPriority',
-        `'${kind}'`
-    );
-}
-
-function addPageAutoPriority(kind) {
-    const st = _cmpViewState[kind];
-    if (!st) return;
-    const next = pickNextUnusedPriority(_getPageAutoPriorities(kind));
-    if (!next) return;
-    st.extraPriorities = [...(st.extraPriorities || []), next];
-    _renderPageExtraPriorities(kind);
-    onComparisonControlsChanged(kind);
-}
-
-function onPageExtraPriorityChange(kind, selectEl) {
-    const st = _cmpViewState[kind];
-    if (!st) return;
-    const idx = Number(selectEl?.dataset?.extraPriorityIdx);
-    if (Number.isInteger(idx) && idx >= 0 && idx < (st.extraPriorities || []).length) {
-        st.extraPriorities[idx] = selectEl.value;
-        onComparisonControlsChanged(kind);
-    }
-}
-
-function removePageAutoPriority(kind, idx) {
-    const st = _cmpViewState[kind];
-    if (!st) return;
-    st.extraPriorities = (st.extraPriorities || []).filter((_, i) => i !== idx);
-    _renderPageExtraPriorities(kind);
-    onComparisonControlsChanged(kind);
-}
-
-function _compareSinglePriority(a, b, prio) {
-    if (prio === 'NEWEST') return (b.timestamp || 0) - (a.timestamp || 0);
-    if (prio === 'OLDEST') {
-        const tsA = a.timestamp || 9999999999;
-        const tsB = b.timestamp || 9999999999;
-        return tsA - tsB;
-    }
-    if (prio === 'LARGEST') return (b.file_size || 0) - (a.file_size || 0);
-    const pxA = (a.width || 0) * (a.height || 0);
-    const pxB = (b.width || 0) * (b.height || 0);
-    return pxB - pxA;
-}
-
-function _orderComparisonItemsByPriority(items, priority = 'BEST_QUALITY') {
-    const prioList = Array.isArray(priority)
-        ? (priority.length ? priority : ['BEST_QUALITY'])
-        : [priority || 'BEST_QUALITY'];
-    return [...(items || [])].sort((a, b) => {
-        for (const prio of prioList) {
-            const cmp = _compareSinglePriority(a, b, prio);
-            if (cmp !== 0) return cmp;
-        }
-        return (b.file_size || 0) - (a.file_size || 0);
-    });
-}
-
-function _exactMatchItemKey(it) {
-    return `${Number(it.timestamp || it.modified_at || 0)}|${Number(it.width || 0)}x${Number(it.height || 0)}|${Number(it.file_size || 0)}`;
-}
-
-function _partitionComparisonBuckets(items, exactOnly = false) {
-    if (!exactOnly) return items && items.length >= 2 ? [items] : [];
-    const map = new Map();
-    (items || []).forEach(it => {
-        const k = _exactMatchItemKey(it);
-        if (!map.has(k)) map.set(k, []);
-        map.get(k).push(it);
-    });
-    return [...map.values()].filter(b => b.length >= 2);
-}
-
-function _collectWinnersAndLosers(items, priorities, exactOnly = false) {
-    const buckets = _partitionComparisonBuckets(items, exactOnly);
-    const winners = [];
-    const losers = [];
-    buckets.forEach(bucket => {
-        const ordered = _orderComparisonItemsByPriority(bucket, priorities);
-        if (ordered[0]) winners.push(ordered[0]);
-        losers.push(...ordered.slice(1));
-    });
-    return { winners, losers };
-}
-
-function _updateCheckedDeleteButtons() {
-    const has = checkedDuplicatePaths.size > 0;
-    const dBtn = document.getElementById('btn-delete-checked-dups');
-    const sBtn = document.getElementById('btn-delete-checked-sims');
-    if (dBtn) {
-        dBtn.classList.toggle('hidden', !has);
-        if (has) dBtn.textContent = `Supprimer la sélection (${checkedDuplicatePaths.size})`;
-    }
-    if (sBtn) {
-        sBtn.classList.toggle('hidden', !has);
-        if (has) sBtn.textContent = `Supprimer la sélection (${checkedDuplicatePaths.size})`;
-    }
-}
-
-function previewPageAutoSelect(kind) {
-    const st = _cmpViewState[kind];
-    if (!st) return;
-    const prios = _getPageAutoPriorities(kind);
-    const exactOnly = Boolean(document.getElementById(`${kind}-auto-chk-exact-only`)?.checked);
-    const fb = document.getElementById(`${kind}-auto-feedback`);
-    if (st.autoMode === 'KEEP_BOTH') {
-        st.cache.forEach(g => g.items.forEach(it => checkedDuplicatePaths.delete(it.source_path)));
-        _updateCheckedDeleteButtons();
-        renderComparisonGroupsFromCache(kind);
-        if (fb) fb.textContent = 'Aucun fichier pré-coché (mode Garder tous les fichiers).';
-        return;
-    }
-    let count = 0;
-    st.cache.forEach(g => {
-        g.items.forEach(it => checkedDuplicatePaths.delete(it.source_path));
-        const { winners, losers } = _collectWinnersAndLosers(g.items, prios, exactOnly);
-        winners.forEach(it => checkedDuplicatePaths.delete(it.source_path));
-        losers.forEach(it => {
-            if (it.source_path) {
-                checkedDuplicatePaths.add(it.source_path);
-                count++;
-            }
-        });
-    });
-    _updateCheckedDeleteButtons();
-    renderComparisonGroupsFromCache(kind);
-    if (fb) {
-        fb.textContent = count > 0
-            ? `${count} fichier${count > 1 ? 's' : ''} pré-coché${count > 1 ? 's' : ''} selon la priorité.`
-            : (exactOnly ? 'Aucun doublon exact correspondant à pré-cocher.' : 'Aucun fichier à pré-cocher.');
-    }
-}
-
-async function submitPageAutoResolve(kind) {
-    const st = _cmpViewState[kind];
-    if (!st) return;
-    const prios = _getPageAutoPriorities(kind);
-    const exactOnly = Boolean(document.getElementById(`${kind}-auto-chk-exact-only`)?.checked);
-    const updateAlbums = Boolean(document.getElementById(`${kind}-auto-chk-albums`)?.checked);
-    const moveToTrash = Boolean(document.getElementById(`${kind}-auto-chk-trash`)?.checked);
-    const fb = document.getElementById(`${kind}-auto-feedback`);
-    const url = kind === 'dups' ? '/api/duplicates/auto_resolve' : '/api/similar/auto_resolve';
-    if (fb) fb.textContent = 'Traitement automatique en cours...';
-    try {
-        const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                mode: st.autoMode,
-                priority: prios[0] || 'BEST_QUALITY',
-                priorities: prios,
-                exact_only: exactOnly,
-                update_albums: updateAlbums,
-                move_to_trash: moveToTrash,
-            }),
-        });
-        if (!res.ok) {
-            if (fb) fb.textContent = `Erreur (HTTP ${res.status}).`;
-            return;
-        }
-        const d = await res.json();
-        checkedDuplicatePaths.clear();
-        _updateCheckedDeleteButtons();
-        if (fb) {
-            fb.textContent = d.status === 'kept_both'
-                ? '✓ Tous les fichiers ont été conservés.'
-                : `✓ ${d.resolved_count || 0} fichier${(d.resolved_count || 0) > 1 ? 's' : ''} traité${(d.resolved_count || 0) > 1 ? 's' : ''}.`;
-        }
-        await Promise.all([loadDuplicates(), loadSimilarGroups(), loadStats()]);
-    } catch (e) {
-        if (fb) fb.textContent = 'Erreur réseau lors du traitement.';
-    }
-}
-
-function selectGroupLosers(kind, groupCacheIdx) {
-    const st = _cmpViewState[kind];
-    if (!st || !st.cache[groupCacheIdx]) return;
-    const prios = _getPageAutoPriorities(kind);
-    const exactOnly = Boolean(document.getElementById(`${kind}-auto-chk-exact-only`)?.checked);
-    const { winners, losers } = _collectWinnersAndLosers(st.cache[groupCacheIdx].items, prios, exactOnly);
-    const allAlreadyChecked = losers.length > 0 && losers.every(it => checkedDuplicatePaths.has(it.source_path));
-    winners.forEach(it => checkedDuplicatePaths.delete(it.source_path));
-    losers.forEach(it => {
-        if (allAlreadyChecked) checkedDuplicatePaths.delete(it.source_path);
-        else checkedDuplicatePaths.add(it.source_path);
-    });
-    _updateCheckedDeleteButtons();
-    renderComparisonGroupsFromCache(kind);
-}
-
-function _getComparisonBestMetrics(items) {
-    const pxList = (items || []).map(it => (it.width || 0) * (it.height || 0));
-    const maxPx = Math.max(0, ...pxList);
-    const hasPxDiff = new Set(pxList.filter(Boolean)).size > 1;
-    const szList = (items || []).map(it => it.file_size || 0);
-    const maxBytes = Math.max(0, ...szList);
-    const hasSzDiff = new Set(szList.filter(Boolean)).size > 1;
-    const tsList = (items || []).map(it => it.timestamp || it.modified_at || 0).filter(Boolean);
-    const minTs = tsList.length ? Math.min(...tsList) : 0;
-    const maxTs = tsList.length ? Math.max(...tsList) : 0;
-    const hasTsDiff = new Set(tsList).size > 1;
-    return { maxPx, hasPxDiff, maxBytes, hasSzDiff, minTs, maxTs, hasTsDiff };
-}
-
-function _getItemTraitBadges(item, best, darkSurface = false) {
-    const badges = [];
-    const px = (item.width || 0) * (item.height || 0);
-    const sz = item.file_size || 0;
-    const tsVal = item.timestamp || item.modified_at || 0;
-    if (best?.hasPxDiff && px > 0 && px === best.maxPx) {
-        badges.push({ label: 'Meilleure qualité', cls: darkSurface ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' });
-    }
-    if (best?.hasSzDiff && sz > 0 && sz === best.maxBytes) {
-        badges.push({ label: 'Plus gros', cls: darkSurface ? 'bg-sky-500/20 text-sky-300 border-sky-400/35' : 'bg-sky-500/15 text-sky-400 border-sky-500/30' });
-    }
-    if (best?.hasTsDiff && tsVal > 0) {
-        if (tsVal === best.minTs) {
-            badges.push({ label: 'Plus ancien', cls: darkSurface ? 'bg-amber-500/20 text-amber-300 border-amber-400/35' : 'bg-amber-500/15 text-amber-400 border-amber-500/30' });
-        } else if (tsVal === best.maxTs) {
-            badges.push({ label: 'Plus récent', cls: darkSurface ? 'bg-violet-500/20 text-violet-300 border-violet-400/35' : 'bg-violet-500/15 text-violet-400 border-violet-500/30' });
-        }
-    }
-    return badges.map(b => `<span class="border px-2 py-0.5 rounded-full text-[9px] font-extrabold ${b.cls}">${b.label}</span>`).join('');
-}
-
-function renderComparisonCard(item, opts = {}) {
-    const sEnc = encodeURIComponent(item.source_path || '');
-    const dEnc = encodeURIComponent(item.dest_path || '');
-    const fname = escapeHtml((item.dest_path || '').split(/[\\/]/).pop() || 'Fichier');
-    const folder = escapeHtml((item.dest_path || '').split(/[\\/]/).slice(0, -1).join('/'));
-    const mb = item.file_size ? _formatBytesReadable(item.file_size) : '—';
-    const dim = (item.width && item.height) ? `${item.width}×${item.height}` : '—';
-    const isChk = checkedDuplicatePaths.has(item.source_path);
-    const isWinner = Boolean(opts.isWinner);
-    const layout = opts.layout || 'GRID';
-    const size = opts.size || 'MD';
-    const best = opts.best || {};
-    const px = (item.width || 0) * (item.height || 0);
-    const isBestPx = Boolean(best.hasPxDiff && px > 0 && px === best.maxPx);
-    const isBestSz = Boolean(best.hasSzDiff && (item.file_size || 0) > 0 && item.file_size === best.maxBytes);
-    const albumsTxt = (item.album_name || '').trim();
-
-    const chkVisual = isChk
-        ? 'select-badge-checked opacity-100'
-        : 'bg-black/45 backdrop-blur-md text-white/90 border border-white/25 opacity-85 hover:opacity-100 hover:bg-black/65';
-    const roleBadge = isChk
-        ? `<span class="bg-rose-500/20 text-rose-400 border border-rose-500/35 px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0">À supprimer</span>`
-        : (isWinner
-            ? `<span class="bg-emerald-500/20 text-emerald-400 border border-emerald-500/35 px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0">★ Conservé</span>`
-            : `<span class="ui-card px-2 py-0.5 rounded-full text-[10px] font-bold opacity-65 shrink-0">Copie</span>`);
-    const cardStateCls = isChk
-        ? 'border border-rose-500/55 bg-rose-500/[0.06]'
-        : (isWinner
-            ? 'border border-emerald-500/45 bg-emerald-500/[0.05]'
-            : 'border border-white/10 hover:border-white/25');
-    const clickHandler = (opts.kind && opts.groupCacheIdx !== undefined)
-        ? `openComparisonItemLightbox('${opts.kind}', ${opts.groupCacheIdx}, '${sEnc}')`
-        : `openLightboxForCustomItem('${sEnc}', '${dEnc}', ${item.timestamp || 0})`;
-    const tsVal = item.timestamp || item.modified_at || 0;
-    const dateStr = formatDate(tsVal);
-    const timeStr = formatTime(tsVal);
-    const dateTimeStr = formatDateTime(tsVal);
-    const traitBadgesHtml = _getItemTraitBadges(item, best, false);
-
-    if (layout === 'MASONRY') {
-        const mediaMaxH = size === 'SM' ? 'max-h-40' : (size === 'LG' ? 'max-h-80' : 'max-h-56');
-        const padCls = size === 'SM' ? 'p-2.5 rounded-2xl' : (size === 'LG' ? 'p-4 rounded-3xl' : 'p-3 rounded-2xl');
-
-        return `
-        <div class="ui-pill ${padCls} ${cardStateCls} flex flex-col gap-2.5 transition-all">
-            <div class="ui-card relative w-full rounded-2xl bg-black/30 overflow-hidden shadow-sm group">
-                <label class="${chkVisual} absolute top-2 left-2 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer z-10 transition shadow-md" title="Sélectionner pour supprimer">
-                    <input type="checkbox" ${isChk ? 'checked' : ''} onchange="toggleDuplicateCheck('${sEnc}', this.checked)" class="sr-only"/>
-                    <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-                </label>
-                <div class="absolute top-2 right-2 z-10 pointer-events-none">${roleBadge}</div>
-                <div onclick="${clickHandler}" class="w-full flex items-center justify-center cursor-pointer">
-                    ${renderMediaPreview(item.dest_path, `w-full ${mediaMaxH} object-contain group-hover:scale-[1.02] transition-transform duration-300`)}
-                </div>
-            </div>
-            <div class="space-y-1.5 min-w-0">
-                <div class="flex items-center justify-between gap-2 min-w-0">
-                    <span class="font-extrabold text-xs truncate" title="${fname}">${fname}</span>
-                    ${albumsTxt ? `<span class="ui-card px-2 py-0.5 rounded-full text-[9px] font-bold opacity-80 truncate max-w-[110px]" title="${escapeHtml(albumsTxt)}">${escapeHtml(albumsTxt)}</span>` : ''}
-                </div>
-                ${traitBadgesHtml ? `<div class="flex flex-wrap items-center gap-1">${traitBadgesHtml}</div>` : ''}
-                <div class="grid grid-cols-2 gap-1.5 text-[10px]">
-                    <div class="ui-card rounded-xl px-2 py-1">
-                        <span class="opacity-55 block text-[9px] uppercase font-bold">Qualité</span>
-                        <span class="font-extrabold ${isBestPx ? 'text-emerald-400' : ''}">${dim}</span>
-                    </div>
-                    <div class="ui-card rounded-xl px-2 py-1">
-                        <span class="opacity-55 block text-[9px] uppercase font-bold">Poids</span>
-                        <span class="font-extrabold ${isBestSz ? 'text-emerald-400' : ''}">${mb}</span>
-                    </div>
-                </div>
-                <div class="text-[11px] font-bold opacity-80 flex items-center justify-between gap-2">
-                    <span class="truncate">${dateStr}</span>
-                    ${timeStr ? `<span class="opacity-75 tabular-nums shrink-0">${timeStr}</span>` : ''}
-                </div>
-                <div class="text-[10px] opacity-55 truncate" title="${folder}">${folder}</div>
-            </div>
-        </div>`;
-    }
-
-    const thumbSize = size === 'SM' ? 'w-20 h-20 rounded-xl' : (size === 'LG' ? 'w-36 h-36 rounded-2xl' : 'w-28 h-28 rounded-2xl');
-    return `
-    <div class="ui-pill rounded-2xl p-3 ${cardStateCls} flex items-start gap-3 transition-all">
-        <div class="ui-card relative ${thumbSize} overflow-hidden shrink-0 shadow-sm group">
-            <label class="${chkVisual} absolute top-1.5 left-1.5 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer z-10 transition shadow-md" title="Sélectionner pour supprimer">
-                <input type="checkbox" ${isChk ? 'checked' : ''} onchange="toggleDuplicateCheck('${sEnc}', this.checked)" class="sr-only"/>
-                <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-            </label>
-            <div onclick="${clickHandler}" class="w-full h-full cursor-pointer">
-                ${renderMediaPreview(item.dest_path, "w-full h-full object-cover group-hover:scale-105 transition-transform duration-300")}
-            </div>
-        </div>
-        <div class="text-xs space-y-1.5 min-w-0 flex-1">
-            <div class="flex items-center justify-between gap-1.5 min-w-0">
-                <span class="font-extrabold text-xs truncate" title="${fname}">${fname}</span>
-                ${roleBadge}
-            </div>
-            ${traitBadgesHtml ? `<div class="flex flex-wrap items-center gap-1">${traitBadgesHtml}</div>` : ''}
-            <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold">
-                <span class="ui-card px-2 py-0.5 rounded-full ${isBestPx ? 'text-emerald-400' : ''}">${dim}</span>
-                <span class="ui-card px-2 py-0.5 rounded-full ${isBestSz ? 'text-emerald-400' : ''}">${mb}</span>
-                ${albumsTxt ? `<span class="ui-card px-2 py-0.5 rounded-full opacity-80 truncate max-w-[110px]" title="${escapeHtml(albumsTxt)}">${escapeHtml(albumsTxt)}</span>` : ''}
-            </div>
-            <div class="text-[11px] font-bold opacity-80 truncate">${dateTimeStr}</div>
-            <div class="text-[10px] opacity-55 truncate" title="${folder}">${folder}</div>
-        </div>
-    </div>`;
-}
-
-function toggleDuplicateCheck(encSrc, checked) {
-    const src = decodeURIComponent(encSrc);
-    if (checked) checkedDuplicatePaths.add(src);
-    else checkedDuplicatePaths.delete(src);
-    _updateCheckedDeleteButtons();
-    if (currentTab === 'dups') renderComparisonGroupsFromCache('dups');
-    else if (currentTab === 'similar') renderComparisonGroupsFromCache('similar');
-}
-
-async function deleteCheckedDuplicates() {
-    if (!checkedDuplicatePaths.size) return;
-    await fetch('/api/trash/action', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({source_paths: Array.from(checkedDuplicatePaths), action: 'MOVE_TO_TRASH'})
-    });
-    checkedDuplicatePaths.clear();
-    _updateCheckedDeleteButtons();
-    loadDuplicates(); loadSimilarGroups(); loadStats();
-}
-
-function _formatBytesReadable(bytes) {
-    if (!bytes || bytes <= 0) return '0 Mo';
-    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2).replace('.', ',')} Go`;
-    return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`;
-}
-
-function _filterComparisonGroups(groups, filterBy) {
-    if (!filterBy || filterBy === 'ALL') return groups;
-    return groups.filter(g => {
-        const items = g.items || [];
-        if (filterBy === 'EXACT_ONLY') {
-            return _collectWinnersAndLosers(items, [], true).winners.length > 0;
-        }
-        if (filterBy === 'DIFF_QUALITY') {
-            const dims = new Set(items.map(it => `${it.width || 0}x${it.height || 0}`).filter(d => d !== '0x0'));
-            return dims.size > 1;
-        }
-        if (filterBy === 'PHOTOS') {
-            return items.every(it => !(typeof isVideoFile === 'function' && isVideoFile(it.dest_path)));
-        }
-        if (filterBy === 'VIDEOS') {
-            return items.some(it => typeof isVideoFile === 'function' && isVideoFile(it.dest_path));
-        }
-        if (filterBy === 'MULTI') {
-            return items.length > 2;
-        }
-        if (filterBy === 'CHECKED') {
-            return items.some(it => it.source_path && checkedDuplicatePaths.has(it.source_path));
-        }
-        return true;
-    });
-}
-
-function clearCheckedComparisonSelection(kind) {
-    checkedDuplicatePaths.clear();
-    _updateCheckedDeleteButtons();
-    renderComparisonGroupsFromCache(kind);
-}
-
-function resetComparisonFilter(kind) {
-    const sel = document.getElementById(`${kind}-filter-by`);
-    if (sel) sel.value = 'ALL';
-    renderComparisonGroupsFromCache(kind);
-}
-
-function _renderComparisonSummaryBar(kind, groups, filtered) {
-    const bar = document.getElementById(`${kind}-summary-bar`);
-    if (!bar) return;
-    if (!groups || !groups.length) {
-        bar.classList.add('hidden');
-        bar.innerHTML = '';
-        return;
-    }
-    const visibleExtra = filtered.reduce((s, g) => s + Math.max(0, g.items.length - 1), 0);
-    const visibleRecover = filtered.reduce((s, g) => s + (g.recoverableBytes || 0), 0);
-    let checkedBytes = 0;
-    const seenPaths = new Set();
-    groups.forEach(g => (g.items || []).forEach(it => {
-        if (it.source_path && checkedDuplicatePaths.has(it.source_path) && !seenPaths.has(it.source_path)) {
-            seenPaths.add(it.source_path);
-            checkedBytes += Number(it.file_size || 0);
-        }
-    }));
-    const checkedCount = seenPaths.size;
-    const groupLabel = filtered.length !== groups.length
-        ? `${filtered.length} / ${groups.length}`
-        : `${groups.length}`;
-
-    bar.innerHTML = `
-    <div class="ui-card rounded-3xl p-3.5 sm:px-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2.5 sm:gap-4">
-            <div class="ui-pill rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-xl ui-card flex items-center justify-center opacity-80">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <rect x="3" y="3" width="13" height="13" rx="2"/><path d="M8 21h11a2 2 0 0 0 2-2V8"/>
-                    </svg>
-                </div>
-                <div class="leading-tight">
-                    <div class="text-[10px] font-bold uppercase tracking-wider opacity-60">Groupes détectés</div>
-                    <div class="text-xs sm:text-sm font-extrabold">${groupLabel} <span class="font-semibold opacity-65 text-[11px]">· ${visibleExtra} en trop</span></div>
-                </div>
-            </div>
-            <div class="ui-pill rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
-                    </svg>
-                </div>
-                <div class="leading-tight">
-                    <div class="text-[10px] font-bold uppercase tracking-wider opacity-60">Espace récupérable</div>
-                    <div class="text-xs sm:text-sm font-extrabold text-emerald-400">${_formatBytesReadable(visibleRecover)}</div>
-                </div>
-            </div>
-            <div class="ui-pill rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-xl ${checkedCount > 0 ? 'bg-rose-500/20 text-rose-400' : 'ui-card opacity-70'} flex items-center justify-center">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                        <polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-                    </svg>
-                </div>
-                <div class="leading-tight">
-                    <div class="text-[10px] font-bold uppercase tracking-wider opacity-60">Sélection</div>
-                    <div class="text-xs sm:text-sm font-extrabold ${checkedCount > 0 ? 'text-rose-400' : ''}">${checkedCount} coché${checkedCount > 1 ? 's' : ''}${checkedCount > 0 ? ` <span class="font-semibold opacity-75 text-[11px]">(${_formatBytesReadable(checkedBytes)})</span>` : ''}</div>
-                </div>
-            </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 ml-auto">
-            <button id="${kind}-auto-btn" type="button" onclick="togglePageAutoPanel('${kind}')"
-                    title="Ouvrir le guide de sélection automatique"
-                    class="${!document.getElementById(`${kind}-auto-panel`)?.classList.contains('hidden') ? 'nav-item-active' : 'ui-pill hover:bg-[var(--bg-hover)]'} px-3.5 py-2 rounded-full text-xs font-extrabold transition cursor-pointer flex items-center gap-1.5">
-                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
-                <span>Guide de sélection</span>
-            </button>
-            <button type="button" onclick="previewPageAutoSelect('${kind}')"
-                    class="ui-pill hover:bg-[var(--bg-hover)] px-3.5 py-2 rounded-full text-xs font-extrabold transition cursor-pointer">
-                Pré-cocher tout
-            </button>
-            ${checkedCount > 0 ? `
-            <button type="button" onclick="clearCheckedComparisonSelection('${kind}')"
-                    class="ui-pill hover:bg-[var(--bg-hover)] px-3.5 py-2 rounded-full text-xs font-bold opacity-80 hover:opacity-100 transition cursor-pointer">
-                Tout décocher
-            </button>
-            <button type="button" onclick="deleteCheckedDuplicates()"
-                    class="bg-rose-600 hover:bg-rose-500 text-white px-4 py-2 rounded-full text-xs font-extrabold shadow-md transition cursor-pointer">
-                Corbeille (${checkedCount})
-            </button>` : ''}
-        </div>
-    </div>`;
-    bar.classList.remove('hidden');
-}
-
-function _renderComparisonEmptyState(kind, isFiltered) {
-    if (isFiltered) {
-        return `
-        <div class="ui-card rounded-3xl p-10 text-center space-y-3 shadow-sm">
-            <div class="w-12 h-12 rounded-2xl ui-pill mx-auto flex items-center justify-center opacity-75">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
-                </svg>
-            </div>
-            <div class="text-base font-extrabold">Aucun groupe pour ce filtre</div>
-            <p class="text-xs opacity-65 max-w-md mx-auto">Modifiez le critère de filtre ou réaffichez tous les groupes détectés.</p>
-            <button type="button" onclick="resetComparisonFilter('${kind}')" class="plum-btn px-5 py-2 rounded-full text-xs font-extrabold shadow-md cursor-pointer">
-                Afficher tous les groupes
-            </button>
-        </div>`;
-    }
-    const isDups = kind === 'dups';
-    const title = isDups ? 'Aucun doublon dans votre bibliothèque' : 'Aucune série similaire détectée';
-    const desc = isDups
-        ? 'Tous vos fichiers sont uniques bit à bit, ou l’analyse n’a pas encore été lancée sur vos derniers médias.'
-        : 'Aucune photo ou vidéo visuellement proche n’a été trouvée pour le moment.';
-    const taskCode = isDups ? 'DEDUP' : 'SIMILAR';
-    return `
-    <div class="ui-card rounded-3xl p-10 text-center space-y-3.5 shadow-sm">
-        <div class="w-14 h-14 rounded-2xl ui-pill mx-auto flex items-center justify-center text-emerald-400">
-            <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
-            </svg>
-        </div>
-        <div class="text-base font-extrabold">${title}</div>
-        <p class="text-xs opacity-65 max-w-md mx-auto leading-relaxed">${desc}</p>
-        <div class="pt-1">
-            <button type="button" onclick="runTask('${taskCode}')" class="plum-btn px-6 py-2.5 rounded-full text-xs font-extrabold shadow-md inline-flex items-center gap-2 cursor-pointer">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <span>Lancer l'analyse</span>
-            </button>
-        </div>
-    </div>`;
-}
-
-function renderComparisonGroupsFromCache(kind) {
-    const st = _cmpViewState[kind];
-    const container = document.getElementById(kind === 'dups' ? 'dups-container' : 'similar-container');
-    const totalLbl = document.getElementById(`${kind}-total-label`);
-    if (!st || !container) return;
-
-    const groups = st.cache || [];
-    const filterBy = document.getElementById(`${kind}-filter-by`)?.value || 'ALL';
-    const filtered = _filterComparisonGroups(groups, filterBy);
-    const totalExtra = filtered.reduce((s, g) => s + Math.max(0, g.items.length - 1), 0);
-    const totalRecover = filtered.reduce((s, g) => s + (g.recoverableBytes || 0), 0);
-    if (totalLbl) {
-        if (!groups.length) {
-            totalLbl.textContent = '0 groupe';
-        } else if (filterBy !== 'ALL') {
-            totalLbl.textContent = `${filtered.length} / ${groups.length} groupe${groups.length > 1 ? 's' : ''} · ${_formatBytesReadable(totalRecover)} récupérable${totalExtra > 1 ? 's' : ''}`;
-        } else {
-            totalLbl.textContent = `${groups.length} groupe${groups.length > 1 ? 's' : ''} · ${_formatBytesReadable(totalRecover)} récupérable${totalExtra > 1 ? 's' : ''}`;
-        }
-    }
-
-    _renderComparisonSummaryBar(kind, groups, filtered);
-
-    if (!groups.length) {
-        container.innerHTML = _renderComparisonEmptyState(kind, false);
-        if (typeof updateFloatingGroupPill === 'function') updateFloatingGroupPill();
-        return;
-    }
-
-    if (!filtered.length) {
-        container.innerHTML = _renderComparisonEmptyState(kind, true);
-        if (typeof updateFloatingGroupPill === 'function') updateFloatingGroupPill();
-        return;
-    }
-
-    const sortBy = document.getElementById(`${kind}-sort-by`)?.value || 'date';
-    const sortOrder = document.getElementById(`${kind}-sort-order`)?.value || 'desc';
-    const autoPrios = _getPageAutoPriorities(kind);
-    const exactOnly = Boolean(document.getElementById(`${kind}-auto-chk-exact-only`)?.checked);
-    const dir = sortOrder === 'asc' ? 1 : -1;
-
-    const sorted = [...filtered].sort((a, b) => {
-        if (sortBy === 'size') {
-            const diff = (a.recoverableBytes || 0) - (b.recoverableBytes || 0);
-            if (diff !== 0) return dir * diff;
-        } else if (sortBy === 'count') {
-            const diff = a.items.length - b.items.length;
-            if (diff !== 0) return dir * diff;
-        } else if (sortBy === 'name') {
-            const diff = (a.title || '').localeCompare(b.title || '', 'fr', { sensitivity: 'base' });
-            if (diff !== 0) return dir * diff;
-        } else {
-            const diff = (a.recentTs || 0) - (b.recentTs || 0);
-            if (diff !== 0) return dir * diff;
-        }
-        return (a.title || '').localeCompare(b.title || '', 'fr', { sensitivity: 'base' });
-    });
-
-    const cardsGridCls = st.size === 'SM'
-        ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
-        : (st.size === 'LG' ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3');
-
-    const renderGroupCard = (g, idxInList) => {
-        const ordered = _orderComparisonItemsByPriority(g.items, autoPrios);
-        const { winners, losers } = _collectWinnersAndLosers(g.items, autoPrios, exactOnly);
-        const winnerPaths = new Set(winners.map(w => w.source_path).filter(Boolean));
-        const best = _getComparisonBestMetrics(ordered);
-        const allLosersChecked = losers.length > 0 && losers.every(l => l.source_path && checkedDuplicatePaths.has(l.source_path));
-        const hasVideo = ordered.some(it => typeof isVideoFile === 'function' && isVideoFile(it.dest_path));
-        const typeIcon = hasVideo
-            ? '<svg class="w-3.5 h-3.5 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="23 7 17 12 23 17 23 7"/></svg>'
-            : '<svg class="w-3.5 h-3.5 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
-        const kindBadge = kind === 'dups' ? 'Copies exactes' : 'Série proche';
-        return `
-        <div class="ui-card rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-sm border border-white/10">
-            <div class="flex flex-wrap items-center justify-between gap-2.5 pb-1 border-b border-white/10">
-                <div class="flex flex-wrap items-center gap-2 min-w-0">
-                    <span class="ui-pill w-7 h-7 rounded-xl flex items-center justify-center shrink-0">${typeIcon}</span>
-                    <span class="text-sm font-extrabold truncate">${escapeHtml(g.title || `${kind === 'dups' ? 'Doublon' : 'Série'} ${idxInList + 1}`)}</span>
-                    <span class="ui-pill px-2.5 py-0.5 rounded-full text-[10px] font-extrabold">${kindBadge} · ${g.items.length} fichiers</span>
-                    ${exactOnly && winnerPaths.size === 0 ? '<span class="ui-pill px-2.5 py-0.5 rounded-full text-[10px] font-bold opacity-65">Non exact (ignoré)</span>' : ''}
-                    ${g.recoverableBytes > 0 ? `<span class="bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold">+${_formatBytesReadable(g.recoverableBytes)} libérables</span>` : ''}
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" onclick="openCompareModal('${kind}', ${g._cacheIdx})"
-                            class="ui-pill hover:bg-[var(--bg-hover)] px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
-                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
-                        </svg>
-                        Comparer
-                    </button>
-                    <button type="button" onclick="selectGroupLosers('${kind}', ${g._cacheIdx})"
-                            class="${allLosersChecked ? 'bg-rose-500/20 text-rose-400 border border-rose-500/35' : 'ui-pill hover:bg-[var(--bg-hover)]'} px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer">
-                        ${allLosersChecked ? '✓ Doublons cochés' : 'Cocher les doublons'}
-                    </button>
-                </div>
-            </div>
-            <div class="${cardsGridCls}">
-                ${ordered.map((item) => renderComparisonCard(item, { isWinner: Boolean(item.source_path && winnerPaths.has(item.source_path)), layout: st.layout, size: st.size, kind, groupCacheIdx: g._cacheIdx, best })).join('')}
-            </div>
-        </div>`;
-    };
-
-    container.innerHTML = sorted.map((g, i) => renderGroupCard(g, i)).join('');
-    if (typeof updateFloatingGroupPill === 'function') updateFloatingGroupPill();
-}
-
-function _buildNormalizedComparisonGroups(rawGroups, isDups) {
-    return (rawGroups || []).map((raw, i) => {
-        const items = isDups ? [raw.master, ...(raw.duplicates || [])].filter(Boolean) : (raw || []).filter(Boolean);
-        const recentTs = items.reduce((mx, it) => Math.max(mx, Number(it.timestamp || 0)), 0);
-        const sizes = items.map(it => Number(it.file_size || 0)).sort((a, b) => b - a);
-        const recoverableBytes = sizes.slice(1).reduce((s, v) => s + v, 0);
-        const leadName = (items[0]?.dest_path || items[0]?.source_path || '').split(/[\\/]/).pop() || `${isDups ? 'Doublon' : 'Similarité'} ${i + 1}`;
-        return {
-            _cacheIdx: i,
-            title: leadName,
-            items,
-            recentTs,
-            recoverableBytes,
-        };
-    }).filter(g => g.items.length > 1);
-}
-
-async function loadDuplicates() {
-    const res = await fetch('/api/duplicates');
-    if (!res.ok) return;
-    const d = await res.json();
-    _cmpViewState.dups.cache = _buildNormalizedComparisonGroups(d.groups || [], true);
-    syncComparisonLayoutSizeButtons('dups');
-    renderComparisonGroupsFromCache('dups');
-}
-
-async function loadSimilarGroups() {
-    const res = await fetch('/api/similar/groups');
-    if (!res.ok) return;
-    const d = await res.json();
-    _cmpViewState.similar.cache = _buildNormalizedComparisonGroups(d.groups || [], false);
-    syncComparisonLayoutSizeButtons('similar');
-    renderComparisonGroupsFromCache('similar');
-}
-
-// ==================== COMPARAISON CÔTÉ À CÔTE & VISIONNEUSE DOUBLONS ====================
-
-let _compareModalState = {
-    items: [],
-    kind: null,
-    title: '',
-    leftIdx: 0,
-    rightIdx: 1,
-    showAll: false,
-    zoomed: false,
-};
-
-function openComparisonItemLightbox(kind, groupCacheIdx, encSrc) {
-    const grp = _cmpViewState[kind]?.cache?.[groupCacheIdx];
-    if (!grp || !grp.items || !grp.items.length) return;
-    const ordered = _orderComparisonItemsByPriority(grp.items, _getPageAutoPriorities(kind));
-    const src = decodeURIComponent(encSrc || '');
-    const idx = Math.max(0, ordered.findIndex(it => it.source_path === src));
-    openLightboxForComparisonGroup(ordered, idx, { kind, groupCacheIdx, title: grp.title || '' });
-}
-
-function openCompareModal(kind, groupCacheIdx) {
-    const grp = _cmpViewState[kind]?.cache?.[groupCacheIdx];
-    if (!grp || !grp.items || grp.items.length < 2) return;
-    const ordered = _orderComparisonItemsByPriority(grp.items, _getPageAutoPriorities(kind));
-    openCompareModalWithItems(ordered, { kind, title: grp.title || '' });
-}
-
-function openCompareModalFromLightbox() {
-    const items = (typeof currentLightboxDupGroup !== 'undefined' && currentLightboxDupGroup?.items?.length >= 2)
-        ? currentLightboxDupGroup.items
-        : (Array.isArray(window._lbDetectedDupItems) ? window._lbDetectedDupItems : []);
-    if (!items || items.length < 2) return;
-    const kind = currentLightboxDupGroup?.kind || 'dups';
-    const ordered = _orderComparisonItemsByPriority(items, _getPageAutoPriorities(kind));
-    openCompareModalWithItems(ordered, { kind, title: currentLightboxDupGroup?.title || '' });
-}
-
-function openCompareModalWithItems(items, opts = {}) {
-    const clean = (items || []).filter(Boolean).map(it => ({ ...it }));
-    if (clean.length < 2) return;
-    _compareModalState = {
-        items: clean,
-        kind: opts.kind || 'dups',
-        title: opts.title || '',
-        leftIdx: 0,
-        rightIdx: Math.min(1, clean.length - 1),
-        showAll: false,
-        zoomed: false,
-    };
-    const modal = document.getElementById('compare-modal');
-    if (modal) modal.classList.remove('hidden');
-    renderCompareModal();
-}
-
-function closeCompareModal() {
-    const modal = document.getElementById('compare-modal');
-    if (modal) modal.classList.add('hidden');
-}
-
-function toggleCompareZoom() {
-    _compareModalState.zoomed = !_compareModalState.zoomed;
-    renderCompareModal();
-}
-
-function toggleCompareShowAll() {
-    _compareModalState.showAll = !_compareModalState.showAll;
-    renderCompareModal();
-}
-
-function setComparePaneSlot(side, idx) {
-    const total = _compareModalState.items.length;
-    if (idx < 0 || idx >= total) return;
-    if (side === 'left') _compareModalState.leftIdx = idx;
-    else _compareModalState.rightIdx = idx;
-    renderCompareModal();
-}
-
-function toggleCompareItemCheck(idx) {
-    const item = _compareModalState.items[idx];
-    if (!item || !item.source_path) return;
-    if (checkedDuplicatePaths.has(item.source_path)) checkedDuplicatePaths.delete(item.source_path);
-    else checkedDuplicatePaths.add(item.source_path);
-    _updateCheckedDeleteButtons();
-    if (currentTab === 'dups' || currentTab === 'similar') renderComparisonGroupsFromCache(currentTab);
-    renderCompareModal();
-}
-
-function keepOnlyCompareItem(idx) {
-    const items = _compareModalState.items;
-    if (!items[idx]) return;
-    items.forEach((it, i) => {
-        if (!it.source_path) return;
-        if (i === idx) checkedDuplicatePaths.delete(it.source_path);
-        else checkedDuplicatePaths.add(it.source_path);
-    });
-    _updateCheckedDeleteButtons();
-    if (currentTab === 'dups' || currentTab === 'similar') renderComparisonGroupsFromCache(currentTab);
-    renderCompareModal();
-}
-
-function openCompareItemInLightbox(idx) {
-    const items = _compareModalState.items;
-    if (!items[idx]) return;
-    closeCompareModal();
-    openLightboxForComparisonGroup(items, idx, { kind: _compareModalState.kind || 'dups', title: _compareModalState.title });
-}
-
-async function deleteCheckedInCompareModal() {
-    const targets = _compareModalState.items.filter(it => it.source_path && checkedDuplicatePaths.has(it.source_path));
-    if (!targets.length) return;
-    const paths = targets.map(it => it.source_path);
-    const res = await fetch('/api/trash/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source_paths: paths, action: 'MOVE_TO_TRASH' }),
-    });
-    if (!res.ok) return;
-    const removed = new Set(paths);
-    paths.forEach(p => checkedDuplicatePaths.delete(p));
-    _updateCheckedDeleteButtons();
-    _compareModalState.items = _compareModalState.items.filter(it => !removed.has(it.source_path));
-    loadDuplicates();
-    loadSimilarGroups();
-    loadStats();
-    if (_compareModalState.items.length < 2) {
-        closeCompareModal();
-        if (typeof currentLightboxDupGroup !== 'undefined' && currentLightboxDupGroup) closeLightbox();
-        return;
-    }
-    if (typeof currentLightboxDupGroup !== 'undefined' && currentLightboxDupGroup && Array.isArray(currentLightboxDupGroup.items)) {
-        currentLightboxDupGroup.items = _compareModalState.items.map(it => ({ ...it }));
-        currentGalleryItems = currentLightboxDupGroup.items.map(it => ({ ...it }));
-        if (typeof _renderLightboxDuplicatesBar === 'function') {
-            _renderLightboxDuplicatesBar(currentLightboxDupGroup.items, currentGalleryItems[0]?.source_path || '', true);
-        }
-    }
-    _compareModalState.leftIdx = Math.min(_compareModalState.leftIdx, _compareModalState.items.length - 1);
-    _compareModalState.rightIdx = Math.min(_compareModalState.rightIdx, _compareModalState.items.length - 1);
-    if (_compareModalState.leftIdx === _compareModalState.rightIdx) {
-        _compareModalState.rightIdx = (_compareModalState.leftIdx + 1) % _compareModalState.items.length;
-    }
-    renderCompareModal();
-}
-
-function onCompareMediaDimensionsLoaded(idx, w, h) {
-    const item = _compareModalState.items?.[idx];
-    if (!item || !w || !h) return;
-    if (Number(item.width || 0) > 0 && Number(item.height || 0) > 0) return;
-    item.width = Number(w);
-    item.height = Number(h);
-    const dimEl = document.getElementById(`compare-pane-dim-${idx}`);
-    if (dimEl) dimEl.textContent = `${item.width} × ${item.height}`;
-}
-
-function renderCompareModal() {
-    const grid = document.getElementById('compare-modal-grid');
-    if (!grid) return;
-    const { items, kind, title, leftIdx, rightIdx, showAll, zoomed } = _compareModalState;
-    const kindLabel = kind === 'similar' ? 'Similaires' : 'Doublons';
-
-    const titleEl = document.getElementById('compare-modal-title');
-    if (titleEl) titleEl.textContent = title ? `Comparaison · ${title}` : 'Comparaison côte à côte';
-    const badgeEl = document.getElementById('compare-modal-badge');
-    if (badgeEl) badgeEl.textContent = `${kindLabel} · ${items.length} fichiers`;
-    const zoomBtn = document.getElementById('compare-zoom-btn');
-    if (zoomBtn) {
-        zoomBtn.textContent = zoomed ? 'Zoom 2× (actif)' : 'Zoom 100%';
-        zoomBtn.classList.toggle('bg-white/25', zoomed);
-    }
-    const showAllBtn = document.getElementById('compare-showall-btn');
-    if (showAllBtn) {
-        showAllBtn.classList.toggle('hidden', items.length <= 2);
-        showAllBtn.textContent = showAll ? 'Côte à côte (2)' : `Tout afficher (${items.length})`;
-    }
-
-    const bestMetrics = _getComparisonBestMetrics(items);
-    const { maxPx, hasPxDiff, maxBytes, hasSzDiff, minTs, hasTsDiff } = bestMetrics;
-
-    const prios = _getPageAutoPriorities(kind || 'dups');
-    const { winners } = _collectWinnersAndLosers(items, prios, false);
-    const winnerPaths = new Set(winners.map(w => w.source_path).filter(Boolean));
-
-    const paneIndices = showAll ? items.map((_, i) => i) : (items.length >= 2 ? [leftIdx, rightIdx] : [0]);
-    grid.className = showAll
-        ? `flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 ${items.length >= 3 ? 'xl:grid-cols-3' : ''} gap-3 overflow-y-auto no-scrollbar`
-        : 'flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3 overflow-y-auto no-scrollbar';
-
-    grid.innerHTML = paneIndices.map((idx, panePos) => {
-        const item = items[idx];
-        const fname = escapeHtml((item.dest_path || item.source_path || '').split(/[\\/]/).pop() || `Fichier ${idx + 1}`);
-        const folder = escapeHtml((item.dest_path || item.source_path || '').split(/[\\/]/).slice(0, -1).join('/'));
-        const px = (item.width || 0) * (item.height || 0);
-        const dimTxt = (item.width && item.height) ? `${item.width} × ${item.height}` : 'Inconnue';
-        const mbTxt = item.file_size ? _formatBytesReadable(item.file_size) : 'Inconnue';
-        const tsVal = item.timestamp || item.modified_at || 0;
-        const isBestPx = hasPxDiff && px > 0 && px === maxPx;
-        const isBestSz = hasSzDiff && (item.file_size || 0) > 0 && item.file_size === maxBytes;
-        const isOldestTs = hasTsDiff && tsVal > 0 && tsVal === minTs;
-        const isWinner = Boolean(item.source_path && winnerPaths.has(item.source_path));
-        const isChk = Boolean(item.source_path && checkedDuplicatePaths.has(item.source_path));
-        const isVid = typeof isVideoFile === 'function' && isVideoFile(item.dest_path);
-        const mediaUrl = `/media?path=${encodeURIComponent(item.dest_path)}`;
-        const side = panePos === 0 ? 'left' : 'right';
-        const albumsTxt = (item.album_name || '').trim();
-        const modalTraitBadges = _getItemTraitBadges(item, bestMetrics, true);
-
-        const switcherHtml = (!showAll && items.length > 2)
-            ? `<div class="flex flex-wrap items-center gap-1 pb-1">
-                ${items.map((optIt, optIdx) => {
-                    const active = optIdx === idx;
-                    const optName = escapeHtml((optIt.dest_path || '').split(/[\\/]/).pop() || `#${optIdx + 1}`);
-                    return `<button type="button" onclick="setComparePaneSlot('${side}', ${optIdx})" title="${optName}"
-                                    class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold transition cursor-pointer ${active ? 'bg-white text-[#1E1E1E]' : 'bg-white/10 hover:bg-white/20 text-white/80'}">#${optIdx + 1}</button>`;
-                }).join('')}
-               </div>`
-            : '';
-
-        return `
-        <div class="bg-white/10 backdrop-blur-md border ${isChk ? 'border-rose-400/75 ring-1 ring-rose-400/40' : (isWinner ? 'border-emerald-400/55 ring-1 ring-emerald-400/25' : 'border-white/15')} rounded-3xl p-3 sm:p-4 flex flex-col gap-2.5 min-h-[340px]">
-            ${switcherHtml}
-            <div class="flex items-center justify-between gap-2 min-w-0">
-                <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-2 min-w-0">
-                        <span class="text-xs sm:text-sm font-extrabold truncate">${fname}</span>
-                        ${isWinner ? '<span class="bg-emerald-500/25 text-emerald-300 border border-emerald-400/40 px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0">★ Conservé</span>' : ''}
-                        ${isChk ? '<span class="bg-rose-500/25 text-rose-200 border border-rose-400/40 px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0">À supprimer</span>' : ''}
-                    </div>
-                    <div class="flex items-center gap-2 text-[10px] text-white/60 truncate">
-                        <span class="truncate" title="${folder}">${folder}</span>
-                        ${albumsTxt ? `<span class="bg-white/15 text-white px-2 py-0.5 rounded-full font-bold shrink-0">${escapeHtml(albumsTxt)}</span>` : ''}
-                    </div>
-                    ${modalTraitBadges ? `<div class="flex flex-wrap items-center gap-1 pt-1">${modalTraitBadges}</div>` : ''}
-                </div>
-                <button type="button" onclick="openCompareItemInLightbox(${idx})"
-                        class="bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded-full text-[10px] font-extrabold transition cursor-pointer shrink-0">
-                    Plein écran
-                </button>
-            </div>
-
-            <div class="flex-1 min-h-[180px] rounded-2xl bg-black/45 overflow-hidden flex items-center justify-center relative">
-                ${isVid
-                    ? `<video src="${mediaUrl}" onloadedmetadata="onCompareMediaDimensionsLoaded(${idx}, this.videoWidth, this.videoHeight)" controls class="max-h-full max-w-full w-auto h-auto object-contain"></video>`
-                    : `<img src="${mediaUrl}" onload="onCompareMediaDimensionsLoaded(${idx}, this.naturalWidth, this.naturalHeight)" onclick="toggleCompareZoom()" alt="${fname}"
-                           class="max-h-full max-w-full w-auto h-auto object-contain transition-transform duration-200 ${zoomed ? 'scale-150 cursor-zoom-out' : 'cursor-zoom-in'}"/>`}
-            </div>
-
-            <div class="grid grid-cols-3 gap-2 text-[11px]">
-                <div class="bg-black/30 rounded-xl px-2.5 py-1.5">
-                    <div class="flex items-center justify-between gap-1">
-                        <span class="text-[9px] uppercase tracking-wider text-white/50 font-bold">Qualité</span>
-                        ${isBestPx ? '<span class="text-[9px] font-extrabold text-emerald-300">Max</span>' : ''}
-                    </div>
-                    <div id="compare-pane-dim-${idx}" class="font-extrabold truncate ${isBestPx ? 'text-emerald-300' : 'text-white'}">${dimTxt}</div>
-                </div>
-                <div class="bg-black/30 rounded-xl px-2.5 py-1.5">
-                    <div class="flex items-center justify-between gap-1">
-                        <span class="text-[9px] uppercase tracking-wider text-white/50 font-bold">Taille</span>
-                        ${isBestSz ? '<span class="text-[9px] font-extrabold text-emerald-300">Max</span>' : ''}
-                    </div>
-                    <div class="font-extrabold truncate ${isBestSz ? 'text-emerald-300' : 'text-white'}">${mbTxt}</div>
-                </div>
-                <div class="bg-black/30 rounded-xl px-2.5 py-1.5" title="${formatDateTime(tsVal)}">
-                    <div class="flex items-center justify-between gap-1">
-                        <span class="text-[9px] uppercase tracking-wider text-white/50 font-bold">Date et heure</span>
-                        ${isOldestTs ? '<span class="text-[9px] font-extrabold text-emerald-300">Original</span>' : ''}
-                    </div>
-                    <div class="font-extrabold truncate ${isOldestTs ? 'text-emerald-300' : 'text-white'}">${formatDate(tsVal)}</div>
-                    ${formatTime(tsVal) ? `<div class="text-[10px] font-bold text-white/80 tabular-nums">${formatTime(tsVal)}</div>` : ''}
-                </div>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <button type="button" onclick="toggleCompareItemCheck(${idx})"
-                        class="px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer ${isChk ? 'bg-rose-500 text-white' : 'bg-white/10 hover:bg-white/20 text-white'}">
-                    ${isChk ? '✓ Coché pour suppression' : 'Cocher pour supprimer'}
-                </button>
-                <button type="button" onclick="keepOnlyCompareItem(${idx})"
-                        class="bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/35 px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer">
-                    Conserver celui-ci
-                </button>
-            </div>
-        </div>`;
-    }).join('');
-
-    const checkedInGroup = items.filter(it => it.source_path && checkedDuplicatePaths.has(it.source_path)).length;
-    const statusEl = document.getElementById('compare-modal-status');
-    if (statusEl) {
-        statusEl.textContent = checkedInGroup > 0
-            ? `${checkedInGroup} fichier${checkedInGroup > 1 ? 's' : ''} sélectionné${checkedInGroup > 1 ? 's' : ''} pour la corbeille.`
-            : 'Comparez la qualité, la taille et la date pour choisir lequel conserver.';
-    }
-    const delBtn = document.getElementById('compare-modal-delete-btn');
-    if (delBtn) {
-        delBtn.classList.toggle('hidden', checkedInGroup === 0);
-        if (checkedInGroup > 0) delBtn.textContent = `Supprimer la sélection (${checkedInGroup})`;
-    }
-}

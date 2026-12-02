@@ -1,5 +1,8 @@
+import copy
 import math
+import os
 import sqlite3
+import threading
 import time
 from bisect import bisect_left
 from collections import Counter
@@ -28,24 +31,78 @@ _MOIS_FR = [
     "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre",
 ]
 
+_CASCADE_LOCK = threading.Lock()
 _FACE_CASCADE = None
+_SUG_CACHE_LOCK = threading.Lock()
+_SUG_CACHE: dict[tuple, object] = {}
+_SUG_CACHE_EPOCH = 0
+_SUG_CACHE_MAX_ENTRIES = 24
+
+
+def invalidate_suggestions_cache() -> None:
+    global _SUG_CACHE_EPOCH
+    with _SUG_CACHE_LOCK:
+        _SUG_CACHE_EPOCH += 1
+        _SUG_CACHE.clear()
+
+
+def _sug_cache_signature(conn: sqlite3.Connection) -> tuple | None:
+    if conn.total_changes != 0 or conn.in_transaction:
+        return None
+    db_file = ""
+    for row_db in conn.execute("PRAGMA database_list").fetchall():
+        if row_db[1] == "main":
+            db_file = str(row_db[2] or "")
+            break
+    if not db_file or db_file == ":memory:":
+        return None
+    file_sigs: list[tuple[int, int]] = []
+    for cand in (Path(db_file), Path(f"{db_file}-wal"), Path(f"{db_file}-shm")):
+        try:
+            st = cand.stat()
+            file_sigs.append((int(st.st_mtime_ns), int(st.st_size)))
+        except OSError:
+            file_sigs.append((0, 0))
+    return (os.path.normcase(os.path.abspath(db_file)), tuple(file_sigs))
+
+
+def _sug_cached_call(conn: sqlite3.Connection, slot: tuple, compute_fn):
+    sig = _sug_cache_signature(conn)
+    if sig is None:
+        return compute_fn()
+    with _SUG_CACHE_LOCK:
+        epoch = _SUG_CACHE_EPOCH
+        key = (sig, epoch, slot)
+        if key in _SUG_CACHE:
+            return copy.deepcopy(_SUG_CACHE[key])
+    result = compute_fn()
+    sig_after = _sug_cache_signature(conn)
+    if sig_after == sig:
+        with _SUG_CACHE_LOCK:
+            if epoch == _SUG_CACHE_EPOCH:
+                key = (sig, epoch, slot)
+                if len(_SUG_CACHE) >= _SUG_CACHE_MAX_ENTRIES and key not in _SUG_CACHE:
+                    _SUG_CACHE.pop(next(iter(_SUG_CACHE)), None)
+                _SUG_CACHE[key] = copy.deepcopy(result)
+    return result
 
 
 def _get_face_cascade():
     global _FACE_CASCADE
-    if _FACE_CASCADE is not None:
-        return _FACE_CASCADE if _FACE_CASCADE is not False else None
-    try:
-        xml_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
-        if xml_path.exists():
-            clf = cv2.CascadeClassifier(str(xml_path))
-            if not clf.empty():
-                _FACE_CASCADE = clf
-                return _FACE_CASCADE
-    except Exception:
-        pass
-    _FACE_CASCADE = False
-    return None
+    with _CASCADE_LOCK:
+        if _FACE_CASCADE is not None:
+            return _FACE_CASCADE if _FACE_CASCADE is not False else None
+        try:
+            xml_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+            if xml_path.exists():
+                clf = cv2.CascadeClassifier(str(xml_path))
+                if not clf.empty():
+                    _FACE_CASCADE = clf
+                    return _FACE_CASCADE
+        except Exception:
+            pass
+        _FACE_CASCADE = False
+        return None
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -57,13 +114,42 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * math.asin(min(1.0, math.sqrt(a)))
 
 
+def _decode_gray_reduced(img_path: Path, target_hint: int = 960) -> np.ndarray | None:
+    """Décode une image en niveaux de gris via Pillow/HEIC/FFmpeg puis OpenCV."""
+    ext = img_path.suffix.lower()
+    if ext not in RAW_SUGGESTION_EXTS:
+        try:
+            if ext in {".jpg", ".jpeg"}:
+                with Image.open(img_path) as im:
+                    im.draft("L", (target_hint, target_hint))
+                    if im.mode != "L":
+                        im = im.convert("L")
+                    arr = np.asarray(im, dtype=np.uint8)
+                    if arr.size > 0:
+                        return arr
+            else:
+                from media_frames import open_image_any
+                with open_image_any(img_path) as im:
+                    im = ImageOps.exif_transpose(im)
+                    if max(im.size) > target_hint:
+                        im.thumbnail((target_hint, target_hint), Image.Resampling.BILINEAR)
+                    if im.mode != "L":
+                        im = im.convert("L")
+                    arr = np.asarray(im, dtype=np.uint8)
+                    if arr.size > 0:
+                        return arr
+        except Exception:
+            pass
+    buf = np.fromfile(str(img_path), dtype=np.uint8)
+    if buf.size == 0:
+        return None
+    return cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
+
+
 def compute_blur_and_exposure(img_path: Path) -> tuple[float | None, float | None]:
     """Calcule la netteté (variance du Laplacien) et l'exposition moyenne (luminance 0..255) en une passe."""
     try:
-        buf = np.fromfile(str(img_path), dtype=np.uint8)
-        if buf.size == 0:
-            return None, None
-        gray = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
+        gray = _decode_gray_reduced(img_path, target_hint=960)
         if gray is None or gray.size == 0:
             return None, None
         h, w = gray.shape[:2]
@@ -103,10 +189,7 @@ def detect_rotation_suggestion(img_path: Path) -> tuple[int, str]:
         return 0, ""
 
     try:
-        buf = np.fromfile(str(img_path), dtype=np.uint8)
-        if buf.size == 0:
-            return 0, ""
-        gray = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
+        gray = _decode_gray_reduced(img_path, target_hint=840)
         if gray is None or gray.size == 0:
             return 0, ""
         h, w = gray.shape[:2]
@@ -178,6 +261,10 @@ def _load_geo_cache(conn: sqlite3.Connection) -> dict[tuple[float, float], tuple
 
 def compute_album_suggestions(conn: sqlite3.Connection, limit: int = 120) -> list[dict]:
     """Suggère des albums existants pour les médias non classés en croisant décor (CLIP), personnes, lieu et période."""
+    return _sug_cached_call(conn, ("albums", int(limit)), lambda: _compute_album_suggestions_uncached(conn, limit=limit))
+
+
+def _compute_album_suggestions_uncached(conn: sqlite3.Connection, limit: int = 120) -> list[dict]:
     cur = conn.cursor()
     cols = {r[1] for r in cur.execute("PRAGMA table_info(processed_files)").fetchall()}
     clip_sel = ", clip_embedding" if "clip_embedding" in cols else ", NULL AS clip_embedding"
@@ -425,6 +512,28 @@ def compute_new_album_events(
     limit: int = 16,
 ) -> list[dict]:
     """Détecte des grappes de médias non classés (week-ends, séjours, événements) pour créer de nouveaux albums."""
+    ex_key = tuple(sorted(exclude_sources)) if exclude_sources else ()
+    slot = ("new_events", ex_key, (home_country or "").strip().lower(), int(min_cluster_size), int(limit))
+    return _sug_cached_call(
+        conn,
+        slot,
+        lambda: _compute_new_album_events_uncached(
+            conn,
+            exclude_sources=exclude_sources,
+            home_country=home_country,
+            min_cluster_size=min_cluster_size,
+            limit=limit,
+        ),
+    )
+
+
+def _compute_new_album_events_uncached(
+    conn: sqlite3.Connection,
+    exclude_sources: set[str] | None = None,
+    home_country: str = "",
+    min_cluster_size: int = 4,
+    limit: int = 16,
+) -> list[dict]:
     cur = conn.cursor()
     cols = {r[1] for r in cur.execute("PRAGMA table_info(processed_files)").fetchall()}
     dur_sel = ", duration_sec" if "duration_sec" in cols else ", NULL AS duration_sec"
@@ -478,7 +587,10 @@ def compute_new_album_events(
 
         start_ts = int(cl[0]["timestamp"])
         end_ts = int(cl[-1]["timestamp"])
-        dt_start = datetime.fromtimestamp(start_ts)
+        try:
+            dt_start = datetime.fromtimestamp(start_ts)
+        except (OSError, OverflowError, ValueError):
+            continue
         month_yr = f"{_MOIS_FR[dt_start.month]} {dt_start.year}"
         top_city = cities.most_common(1)[0][0] if cities else ""
         top_country = countries.most_common(1)[0][0] if countries else ""
@@ -532,6 +644,14 @@ def compute_new_album_events(
 
 def compute_missing_gps_suggestions(conn: sqlite3.Connection, max_gap_sec: int = 6 * 3600, limit: int = 120) -> list[dict]:
     """Trouve les médias sans GPS pris à quelques heures d'un autre média géolocalisé."""
+    return _sug_cached_call(
+        conn,
+        ("missing_gps", int(max_gap_sec), int(limit)),
+        lambda: _compute_missing_gps_suggestions_uncached(conn, max_gap_sec=max_gap_sec, limit=limit),
+    )
+
+
+def _compute_missing_gps_suggestions_uncached(conn: sqlite3.Connection, max_gap_sec: int = 6 * 3600, limit: int = 120) -> list[dict]:
     cur = conn.cursor()
     geo_rows = cur.execute("""
         SELECT timestamp, latitude, longitude
@@ -595,6 +715,14 @@ def compute_missing_gps_suggestions(conn: sqlite3.Connection, max_gap_sec: int =
 
 def compute_screenshots_suggestions(conn: sqlite3.Connection, min_age_days: int = 90, limit: int = 120) -> list[dict]:
     """Repère les captures d'écran et documents OCR anciens hors album Documents."""
+    return _sug_cached_call(
+        conn,
+        ("screenshots", int(min_age_days), int(limit)),
+        lambda: _compute_screenshots_suggestions_uncached(conn, min_age_days=min_age_days, limit=limit),
+    )
+
+
+def _compute_screenshots_suggestions_uncached(conn: sqlite3.Connection, min_age_days: int = 90, limit: int = 120) -> list[dict]:
     cur = conn.cursor()
     cutoff_ts = int(time.time()) - (max(0, int(min_age_days)) * 86400) if min_age_days > 0 else None
 
@@ -644,32 +772,58 @@ def compute_screenshots_suggestions(conn: sqlite3.Connection, min_age_days: int 
 
 def compute_people_suggestions(conn: sqlite3.Connection, min_sim: float = 0.38, min_unknown_faces: int = 3, limit: int = 24) -> dict:
     """Retourne les paires de visages similaires à fusionner et les visages Inconnus récurrents à nommer."""
+    return _sug_cached_call(
+        conn,
+        ("people", round(float(min_sim), 4), int(min_unknown_faces), int(limit)),
+        lambda: _compute_people_suggestions_uncached(
+            conn, min_sim=min_sim, min_unknown_faces=min_unknown_faces, limit=limit
+        ),
+    )
+
+
+def _compute_people_suggestions_uncached(conn: sqlite3.Connection, min_sim: float = 0.38, min_unknown_faces: int = 3, limit: int = 24) -> dict:
     cur = conn.cursor()
     merge_pairs: list[dict] = []
     unnamed: list[dict] = []
     try:
-        rows = [dict(r) for r in cur.execute("""
+        raw_rows = [dict(r) for r in cur.execute("""
             SELECT p.person_id, p.name, p.face_count, p.centroid_embedding, f.thumb_path
             FROM persons p LEFT JOIN faces f ON p.cover_face_id = f.face_id
             WHERE p.centroid_embedding IS NOT NULL
         """).fetchall()]
-        if len(rows) >= 2:
-            vecs = np.vstack([np.frombuffer(r["centroid_embedding"], dtype=np.float32) for r in rows])
-            sim_mat = np.dot(vecs, vecs.T)
-            for i in range(len(rows)):
-                for j in range(i + 1, len(rows)):
-                    sc = float(sim_mat[i, j])
-                    if sc >= min_sim:
-                        n1, n2 = rows[i]["name"], rows[j]["name"]
-                        if n1 != "Inconnu" and n2 != "Inconnu" and n1.lower() != n2.lower():
-                            continue
-                        merge_pairs.append({
-                            "p1": {k: rows[i][k] for k in ("person_id", "name", "face_count", "thumb_path")},
-                            "p2": {k: rows[j][k] for k in ("person_id", "name", "face_count", "thumb_path")},
-                            "similarity": round(sc * 100, 1),
-                        })
-            merge_pairs.sort(key=lambda x: x["similarity"], reverse=True)
-            merge_pairs = merge_pairs[:limit]
+        dim_counts: dict[int, int] = {}
+        parsed_c = []
+        for r in raw_rows:
+            vec = np.frombuffer(r["centroid_embedding"], dtype=np.float32)
+            if vec.size == 0 or not np.all(np.isfinite(vec)):
+                continue
+            norm = float(np.linalg.norm(vec))
+            if norm <= 1e-8:
+                continue
+            vec = vec / norm
+            parsed_c.append((r, vec))
+            dim_counts[vec.shape[0]] = dim_counts.get(vec.shape[0], 0) + 1
+        if dim_counts:
+            dom_dim = max(dim_counts.items(), key=lambda x: x[1])[0]
+            filtered_c = [(r, v) for (r, v) in parsed_c if v.shape[0] == dom_dim]
+            if len(filtered_c) >= 2:
+                rows = [r for r, _ in filtered_c]
+                vecs = np.vstack([v for _, v in filtered_c])
+                sim_mat = np.dot(vecs, vecs.T)
+                for i in range(len(rows)):
+                    for j in range(i + 1, len(rows)):
+                        sc = float(sim_mat[i, j])
+                        if sc >= min_sim:
+                            n1, n2 = rows[i]["name"], rows[j]["name"]
+                            if n1 != "Inconnu" and n2 != "Inconnu" and n1.lower() != n2.lower():
+                                continue
+                            merge_pairs.append({
+                                "p1": {k: rows[i][k] for k in ("person_id", "name", "face_count", "thumb_path")},
+                                "p2": {k: rows[j][k] for k in ("person_id", "name", "face_count", "thumb_path")},
+                                "similarity": round(sc * 100, 1),
+                            })
+                merge_pairs.sort(key=lambda x: x["similarity"], reverse=True)
+                merge_pairs = merge_pairs[:limit]
 
         unnamed = [dict(r) for r in cur.execute("""
             SELECT p.person_id, p.name, p.face_count, f.thumb_path
@@ -699,21 +853,35 @@ def find_sharper_similar_sources(conn: sqlite3.Connection, blur_map: dict[str, f
     except Exception:
         return set()
 
-    parsed = []
+    from indexeur_similaires import _hamming_u64_batch
+
+    sources: list[str] = []
+    u64_hashes: list[int] = []
+    blurs: list[float] = []
     for r in rows:
         try:
-            parsed.append((r["source_path"], imagehash.hex_to_hash(r["phash"]), float(r["blur_score"])))
+            hv = int(str(r["phash"]).strip(), 16)
+            if hv.bit_length() > 64:
+                continue
+            sources.append(r["source_path"])
+            u64_hashes.append(hv)
+            blurs.append(float(r["blur_score"]))
         except Exception:
             continue
 
+    if len(sources) < 2:
+        return set()
+
+    arr_u64 = np.array(u64_hashes, dtype=np.uint64)
+    arr_blurs = np.array(blurs, dtype=np.float32)
     flagged: set[str] = set()
-    for i, (src_a, h_a, b_a) in enumerate(parsed):
+    for i, src_a in enumerate(sources):
+        b_a = blurs[i]
         if src_a not in blur_map:
             continue
-        for j, (src_b, h_b, b_b) in enumerate(parsed):
-            if i == j:
-                continue
-            if b_b > b_a * 1.6 and b_b >= DEFAULT_BLUR_THRESHOLD and (h_a - h_b) <= 10:
-                flagged.add(src_a)
-                break
+        dists = _hamming_u64_batch(u64_hashes[i], arr_u64)
+        cand_mask = (dists <= 10) & (arr_blurs >= DEFAULT_BLUR_THRESHOLD) & (arr_blurs > (b_a * 1.6))
+        cand_mask[i] = False
+        if np.any(cand_mask):
+            flagged.add(src_a)
     return flagged

@@ -50,6 +50,14 @@ def get_ai_inpaint_status() -> dict:
 
 def _download_lama_worker():
     try:
+        try:
+            from settings_manager import is_online_updates_enabled
+            if not is_online_updates_enabled():
+                raise RuntimeError("Téléchargements en ligne désactivés (activez-les dans Paramètres).")
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
         LAMA_DIR.mkdir(parents=True, exist_ok=True)
         from huggingface_hub import hf_hub_download
         hf_hub_download(
@@ -67,6 +75,12 @@ def _download_lama_worker():
 
 
 def start_lama_install() -> dict:
+    try:
+        from settings_manager import is_online_updates_enabled
+        if not is_online_updates_enabled():
+            return {"status": "offline_blocked", "error": "Téléchargements en ligne désactivés (activez-les dans Paramètres).", **get_ai_inpaint_status()}
+    except Exception:
+        pass
     st = get_ai_inpaint_status()
     if st["installed"]:
         return {"status": "already_installed", **st}
@@ -93,7 +107,10 @@ def _get_lama_session():
         providers = _get_ort_providers()
         opts = ort.SessionOptions()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        _LAMA_SESSION = ort.InferenceSession(str(LAMA_MODEL_PATH), sess_options=opts, providers=providers)
+        try:
+            _LAMA_SESSION = ort.InferenceSession(str(LAMA_MODEL_PATH), sess_options=opts, providers=providers)
+        except Exception:
+            _LAMA_SESSION = ort.InferenceSession(str(LAMA_MODEL_PATH), sess_options=opts, providers=["CPUExecutionProvider"])
         return _LAMA_SESSION
 
 

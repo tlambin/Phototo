@@ -1,35 +1,40 @@
+import asyncio
 import os
 import re
 import sys
 import time
 import shutil
 import sqlite3
-import hashlib
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import importlib.metadata
 import json
 import zipfile
 import urllib.request
-import calendar
 from pathlib import Path
 from datetime import datetime, timedelta
 from urllib.parse import unquote, urljoin
 
-import cv2
-from PIL import Image
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, Response
+from media_frames import ALL_MEDIA_EXTS, VIDEO_EXTS, open_image_any
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from settings_manager import (
     load_settings, save_settings, detect_system_hardware, get_hardware_runtime_config,
-    FACES_MODEL_SPECS, CLIP_MODEL_SPECS
+    is_offline_mode, is_online_updates_enabled, FACES_MODEL_SPECS, CLIP_MODEL_SPECS
+)
+from prompt_translator import (
+    delete_custom_lexicon_entry,
+    get_builtin_lexicon_count,
+    list_builtin_lexicon,
+    list_custom_lexicon,
+    upsert_custom_lexicon_entry,
 )
 from library_manager import open_native_dialog, get_library_tech_dir
-from media_frames import IMAGE_EXTS, VIDEO_EXTS
-import deduplicateur as dedup
-import indexeur_similaires as sim_ai
+from media_thumbnails import ensure_thumbnail, get_cached_thumbnail, get_failed_thumbnails, prewarm_thumbnails_for_library
+from stats_service import compute_library_stats, compute_detailed_library_stats
 from pipeline_runner import STATE, start_specific_task, request_stop_pipeline, record_interrupted_active_task, notify_unadded_source_files
 from database import (
     EMPTY_SVG,
@@ -63,14 +68,21 @@ class SettingsPayload(BaseModel):
     scanned_folders: list[str]
     takeout_extract_dir: str
     takeout_default_architecture: str = "KEEP_ORIGINAL"
+    takeout_default_album_copy_mode: str = "ALBUMS_ONLY"
     takeout_default_fix_metadata: bool = True
+    takeout_auto_merge_duplicates: bool = True
     takeout_default_delete_zips: bool = False
     takeout_timezone_mode: str | None = None
     takeout_use_gps_timezone: bool = True
     timezone: str
     language: str
     home_country: str = "France"
+    online_map_enabled: bool | None = None
+    online_translate_enabled: bool | None = None
+    online_updates_enabled: bool | None = None
+    offline_mode: bool | None = None
     gpu_mode: str
+    performance_profile: str = "balanced"
     ocr_engine: str = "paddleocr"
     faces_model: str = "buffalo_l"
     clip_model: str = "vit-b-32"
@@ -92,325 +104,137 @@ class ReindexModelPayload(BaseModel):
     include_unknown: bool = True
 
 
-def _pct(done: int, total: int) -> float:
-    return round((done / total) * 100, 1) if total > 0 else 0.0
-
-
 @router.get("/api/stats")
 def api_stats():
     conn = get_db()
-    cur = conn.cursor()
-
-    cur.execute("SELECT COUNT(*) FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND dest_path IS NOT NULL")
-    total_active = cur.fetchone()[0]
-
-    cur.execute("SELECT COALESCE(SUM(file_size), 0) FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND dest_path IS NOT NULL")
-    total_bytes = cur.fetchone()[0] or 0
-    total_gb = round(total_bytes / (1024**3), 2)
-
-    cur.execute("SELECT COUNT(*) FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND faces_scanned = 1")
-    faces_done = cur.fetchone()[0]
-
-    cur.execute("SELECT COUNT(*) FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND ocr_scanned = 1")
-    ocr_done = cur.fetchone()[0]
-
-    cur.execute("SELECT COUNT(*) FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND clip_scanned = 1")
-    clip_done = cur.fetchone()[0]
-
-    cur.execute("SELECT COUNT(*) FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND blake3_hash IS NOT NULL")
-    dedup_done = cur.fetchone()[0]
-
-    cur.execute("SELECT COUNT(*) FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND (phash IS NOT NULL OR video_hash IS NOT NULL)")
-    sim_done = cur.fetchone()[0]
-
-    dups_found = dedup.count_exact_duplicates(conn)
-    sim_count = len(sim_ai.find_similar_groups(conn, max_dist=8, limit_groups=200))
-
-    cur.execute("SELECT COUNT(*) FROM persons")
-    persons_count = cur.fetchone()[0]
-
-    cur.execute("SELECT COUNT(*) FROM ocr_results")
-    ocr_texts_found = cur.fetchone()[0]
-
-    cur.execute("SELECT COUNT(*) FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND is_favorite = 1")
-    fav_count = cur.fetchone()[0]
-
-    cur.execute("SELECT COUNT(*) FROM processed_files WHERE is_trashed = 1")
-    trash_count = cur.fetchone()[0]
-
-    cur.execute(f"SELECT COUNT(*) FROM processed_files WHERE {MISSING_META_SQL_CONDITION}")
-    missing_meta_count = cur.fetchone()[0]
-
-    conn.close()
-    return {
-        "indexed": total_active,
-        "total_gb": total_gb,
-        "duplicates": dups_found,
-        "similar_count": sim_count,
-        "persons": persons_count,
-        "ocr_count": ocr_texts_found,
-        "favorites": fav_count,
-        "trashed": trash_count,
-        "missing_meta": missing_meta_count,
-        "coverage": {
-            "total": total_active,
-            "faces": {"done": faces_done, "total": total_active, "percent": _pct(faces_done, total_active)},
-            "ocr": {"done": ocr_done, "total": total_active, "percent": _pct(ocr_done, total_active)},
-            "clip": {"done": clip_done, "total": total_active, "percent": _pct(clip_done, total_active)},
-            "dedup": {"done": dedup_done, "total": total_active, "percent": _pct(dedup_done, total_active)},
-            "similar": {"done": sim_done, "total": total_active, "percent": _pct(sim_done, total_active)}
-        }
-    }
-
-
-_MOIS_FULL_FR = ("", "Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre")
-_MOIS_SHORT_FR = ("", "Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc")
-_DAYS_FR = ("Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
-_DAYS_SHORT_FR = ("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
-
-
-def _acc_period_bucket(store: dict, key: str, label: str, sub: str, date_from: str, date_to: str, sz: int, kind: str) -> None:
-    b = store.get(key)
-    if b is None:
-        b = {
-            "key": key,
-            "label": label,
-            "sub": sub,
-            "date_from": date_from,
-            "date_to": date_to,
-            "count": 0,
-            "photos": 0,
-            "videos": 0,
-            "animated": 0,
-            "bytes": 0,
-        }
-        store[key] = b
-    b["count"] += 1
-    b[kind] += 1
-    b["bytes"] += sz
-
-
-def _finalize_period_buckets(store: dict, max_recent: int = 0, top_busy: int = 0) -> list[dict]:
-    items = list(store.values())
-    for b in items:
-        b["mb"] = round(b["bytes"] / (1024 * 1024), 1)
-        b["gb"] = round(b["bytes"] / (1024**3), 2)
-    items.sort(key=lambda x: x["key"], reverse=True)
-    if max_recent > 0 and len(items) > max_recent:
-        chosen = {x["key"]: x for x in items[:max_recent]}
-        if top_busy > 0:
-            for x in sorted(items, key=lambda it: (-it["count"], -it["bytes"], it["key"]))[:top_busy]:
-                chosen.setdefault(x["key"], x)
-        items = sorted(chosen.values(), key=lambda x: x["key"], reverse=True)
-    return items
+    try:
+        return compute_library_stats(conn)
+    finally:
+        conn.close()
 
 
 @router.get("/api/stats/detailed")
 def api_stats_detailed():
     """Agrégations temporelles (années, mois, semaines, jours, jours de semaine, heures) et métriques détaillées."""
     conn = get_db()
-    cur = conn.cursor()
-    cols = {r[1] for r in cur.execute("PRAGMA table_info(processed_files)").fetchall()}
-    anim_sel = "COALESCE(is_animated, 0) AS is_animated" if "is_animated" in cols else "0 AS is_animated"
-    dur_sel = "COALESCE(duration_sec, 0) AS duration_sec" if "duration_sec" in cols else "0 AS duration_sec"
+    try:
+        return compute_detailed_library_stats(conn)
+    finally:
+        conn.close()
 
-    cur.execute(f"""
-        SELECT source_path, dest_path, file_size, timestamp, {anim_sel},
-               latitude, longitude, album_name, width, height, {dur_sel}
-        FROM processed_files
-        WHERE is_duplicate = 0 AND is_trashed = 0 AND dest_path IS NOT NULL
-    """)
 
-    years: dict[str, dict] = {}
-    months: dict[str, dict] = {}
-    weeks: dict[str, dict] = {}
-    days: dict[str, dict] = {}
-    albums_map: dict[str, dict] = {}
+_SAFE_MEDIA_SERVE_EXTS = ALL_MEDIA_EXTS | {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus"}
+_VIDEO_COMPAT_LOCKS: dict[str, threading.Lock] = {}
+_VIDEO_COMPAT_LOCKS_GUARD = threading.Lock()
 
-    weekdays = [{"idx": i, "label": _DAYS_FR[i], "short": _DAYS_SHORT_FR[i], "count": 0, "bytes": 0} for i in range(7)]
-    hours = [{"hour": h, "label": f"{h:02d}h", "count": 0} for h in range(24)]
-    season_months = [{"month": m, "label": _MOIS_SHORT_FR[m], "full": _MOIS_FULL_FR[m], "count": 0, "bytes": 0} for m in range(1, 13)]
-    resolutions = {"4k": 0, "full_hd": 0, "hd": 0, "sd": 0, "unknown": 0}
 
-    total_files = 0
-    total_bytes = 0
-    dated_count = 0
-    undated_count = 0
-    geotagged_count = 0
-    albumed_count = 0
-    total_video_dur = 0.0
-    first_ts = None
-    last_ts = None
-    largest = None
+class _FastMediaFileResponse(FileResponse):
+    """Streaming vidéo / média avec tampon de 1 Mo pour démarrer et chercher sans à-coups."""
+    chunk_size = 1024 * 1024
 
-    for r in cur.fetchall():
-        total_files += 1
-        sz = int(r["file_size"] or 0)
-        total_bytes += sz
-        dp = str(r["dest_path"] or "")
-        ext = Path(dp).suffix.lower()
-        is_anim = int(r["is_animated"] or 0) == 1
-        if is_anim:
-            kind = "animated"
-        elif ext in VIDEO_EXTS:
-            kind = "videos"
-        else:
-            kind = "photos"
 
-        if kind == "videos":
-            total_video_dur += max(0.0, float(r["duration_sec"] or 0.0))
-
-        if largest is None or sz > largest["bytes"]:
-            largest = {
-                "name": Path(dp).name,
-                "dest_path": dp,
-                "source_path": r["source_path"],
-                "bytes": sz,
-                "mb": round(sz / (1024 * 1024), 1),
-            }
-
-        lat, lon = r["latitude"], r["longitude"]
-        if lat is not None and lon is not None and (abs(float(lat)) > 0.001 or abs(float(lon)) > 0.001):
-            geotagged_count += 1
-
-        alb = (r["album_name"] or "").strip()
-        if alb:
-            albumed_count += 1
-            ab = albums_map.get(alb)
-            if ab is None:
-                ab = {"name": alb, "count": 0, "bytes": 0}
-                albums_map[alb] = ab
-            ab["count"] += 1
-            ab["bytes"] += sz
-
-        w = int(r["width"] or 0)
-        h = int(r["height"] or 0)
-        max_dim = max(w, h)
-        if max_dim >= 3840:
-            resolutions["4k"] += 1
-        elif max_dim >= 1920:
-            resolutions["full_hd"] += 1
-        elif max_dim >= 1280:
-            resolutions["hd"] += 1
-        elif max_dim > 0:
-            resolutions["sd"] += 1
-        else:
-            resolutions["unknown"] += 1
-
-        ts = int(r["timestamp"] or 0)
-        if ts <= 0:
-            undated_count += 1
-            continue
-
-        dated_count += 1
-        if first_ts is None or ts < first_ts:
-            first_ts = ts
-        if last_ts is None or ts > last_ts:
-            last_ts = ts
-
-        try:
-            dt = datetime.fromtimestamp(ts)
-        except Exception:
-            undated_count += 1
-            dated_count -= 1
-            continue
-
-        y_str = f"{dt.year}"
-        _acc_period_bucket(years, y_str, y_str, "", f"{y_str}-01-01", f"{y_str}-12-31", sz, kind)
-
-        m_key = f"{dt.year}-{dt.month:02d}"
-        m_last = calendar.monthrange(dt.year, dt.month)[1]
-        _acc_period_bucket(
-            months,
-            m_key,
-            f"{_MOIS_FULL_FR[dt.month]} {dt.year}",
-            _MOIS_SHORT_FR[dt.month],
-            f"{m_key}-01",
-            f"{m_key}-{m_last:02d}",
-            sz,
-            kind,
-        )
-
-        iso_y, iso_w, _ = dt.isocalendar()
-        w_key = f"{iso_y}-S{iso_w:02d}"
-        d_only = dt.date()
-        mon = d_only - timedelta(days=d_only.weekday())
-        sun = mon + timedelta(days=6)
-        w_sub = f"{mon.day} {_MOIS_SHORT_FR[mon.month]} – {sun.day} {_MOIS_SHORT_FR[sun.month]}"
-        _acc_period_bucket(
-            weeks,
-            w_key,
-            f"Sem. {iso_w:02d} · {iso_y}",
-            w_sub,
-            mon.isoformat(),
-            sun.isoformat(),
-            sz,
-            kind,
-        )
-
-        d_key = d_only.isoformat()
-        _acc_period_bucket(
-            days,
-            d_key,
-            f"{dt.day} {_MOIS_FULL_FR[dt.month]} {dt.year}",
-            _DAYS_SHORT_FR[d_only.weekday()],
-            d_key,
-            d_key,
-            sz,
-            kind,
-        )
-
-        weekdays[d_only.weekday()]["count"] += 1
-        weekdays[d_only.weekday()]["bytes"] += sz
-        hours[dt.hour]["count"] += 1
-        season_months[dt.month - 1]["count"] += 1
-        season_months[dt.month - 1]["bytes"] += sz
-
-    conn.close()
-
-    top_albums = sorted(albums_map.values(), key=lambda x: (-x["count"], -x["bytes"], x["name"]))[:8]
-    for ab in top_albums:
-        ab["mb"] = round(ab["bytes"] / (1024 * 1024), 1)
-        ab["gb"] = round(ab["bytes"] / (1024**3), 2)
-
-    return {
-        "years": _finalize_period_buckets(years),
-        "months": _finalize_period_buckets(months),
-        "weeks": _finalize_period_buckets(weeks, max_recent=104, top_busy=30),
-        "days": _finalize_period_buckets(days, max_recent=90, top_busy=30),
-        "weekdays": weekdays,
-        "hours": hours,
-        "season_months": season_months,
-        "top_albums": top_albums,
-        "resolutions": resolutions,
-        "summary": {
-            "total_files": total_files,
-            "total_bytes": total_bytes,
-            "total_gb": round(total_bytes / (1024**3), 2),
-            "avg_mb": round((total_bytes / total_files) / (1024 * 1024), 2) if total_files > 0 else 0.0,
-            "dated_count": dated_count,
-            "undated_count": undated_count,
-            "geotagged_count": geotagged_count,
-            "no_gps_count": max(0, total_files - geotagged_count),
-            "albumed_count": albumed_count,
-            "unorganized_count": max(0, total_files - albumed_count),
-            "albums_used_count": len(albums_map),
-            "total_video_duration_sec": round(total_video_dur, 1),
-            "first_ts": first_ts,
-            "last_ts": last_ts,
-            "largest_file": largest,
-        },
-    }
+def _get_compat_lock(sig: str) -> threading.Lock:
+    with _VIDEO_COMPAT_LOCKS_GUARD:
+        lk = _VIDEO_COMPAT_LOCKS.get(sig)
+        if lk is None:
+            lk = threading.Lock()
+            _VIDEO_COMPAT_LOCKS[sig] = lk
+        return lk
 
 
 @router.get("/media")
-def serve_media(path: str = ""):
+def serve_media(path: str = "", preview: int = 0, compat: int = 0):
     if not path or not path.strip():
-        return Response(content=EMPTY_SVG, media_type="image/svg+xml")
-    actual = resolve_actual_path(unquote(path))
-    if not actual:
-        return Response(content=EMPTY_SVG, media_type="image/svg+xml", status_code=200)
-    return FileResponse(actual)
+        return Response(content=EMPTY_SVG, media_type="image/svg+xml", headers={"X-Content-Type-Options": "nosniff"})
+    actual = resolve_actual_path(unquote(path), restrict_to_library=True)
+    if not actual or actual.suffix.lower() not in _SAFE_MEDIA_SERVE_EXTS:
+        return Response(content=EMPTY_SVG, media_type="image/svg+xml", status_code=200, headers={"X-Content-Type-Options": "nosniff"})
+    if preview and actual.suffix.lower() in {".heic", ".heif", ".avif"} and actual.is_file():
+        import hashlib
+        try:
+            _, dest_dir = get_active_db_and_dest()
+            tech_dir = get_library_tech_dir(dest_dir)
+            prev_dir = tech_dir / "thumbnails" / "previews"
+            prev_dir.mkdir(parents=True, exist_ok=True)
+            st = actual.stat()
+            sig = hashlib.sha256(f"{actual}:{st.st_mtime_ns}:{st.st_size}".encode("utf-8", errors="replace")).hexdigest()[:20]
+            prev_path = prev_dir / f"{sig}.jpg"
+            if not prev_path.is_file() or prev_path.stat().st_size == 0:
+                with open_image_any(actual) as im:
+                    rgb = im.convert("RGB")
+                    rgb.save(prev_path, format="JPEG", quality=92)
+            return _FastMediaFileResponse(prev_path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
+        except Exception:
+            pass
+    if compat and actual.suffix.lower() in VIDEO_EXTS and actual.is_file():
+        import hashlib
+        from media_frames import _find_ffmpeg_binary, _VIDEO_CORRUPT_TOKENS
+        from database import record_corrupted_file
+        try:
+            _, dest_dir = get_active_db_and_dest()
+            tech_dir = get_library_tech_dir(dest_dir)
+            compat_dir = tech_dir / "thumbnails" / "video_compat"
+            compat_dir.mkdir(parents=True, exist_ok=True)
+            st = actual.stat()
+            sig = hashlib.sha256(f"{actual}:{st.st_mtime_ns}:{st.st_size}".encode("utf-8", errors="replace")).hexdigest()[:20]
+            compat_path = compat_dir / f"{sig}.mp4"
+            with _get_compat_lock(sig):
+                if not compat_path.is_file() or compat_path.stat().st_size == 0:
+                    ff = _find_ffmpeg_binary()
+                    if not ff:
+                        raise HTTPException(503, detail="FFmpeg indisponible pour convertir cette vidéo.")
+                    tmp_mp4 = compat_dir / f".{sig}.{threading.get_ident()}.tmp.mp4"
+                    kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW") else {}
+                    try:
+                        proc = subprocess.run(
+                            [
+                                ff, "-v", "error", "-y", "-i", str(actual),
+                                "-map", "0:v:0", "-map", "0:a:0?",
+                                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+                                "-c:a", "aac", "-b:a", "128k",
+                                "-movflags", "+faststart",
+                                str(tmp_mp4),
+                            ],
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            stdin=subprocess.DEVNULL,
+                            timeout=180,
+                            **kw,
+                        )
+                        err_txt = (proc.stderr or "").strip()
+                        low_err = err_txt.lower()
+                        matched_tok = next((tok for tok in _VIDEO_CORRUPT_TOKENS if tok in low_err), None)
+                        if proc.returncode != 0 or not tmp_mp4.is_file() or tmp_mp4.stat().st_size == 0:
+                            try:
+                                tmp_mp4.unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                            reason = f"Vidéo illisible ou tronquée ({matched_tok or err_txt[:140] or 'échec décodage'})"
+                            record_corrupted_file(str(actual), reason, "video")
+                            raise HTTPException(422, detail=reason)
+                        if matched_tok:
+                            record_corrupted_file(str(actual), f"Vidéo partiellement corrompue ({matched_tok})", "video")
+                        os.replace(str(tmp_mp4), str(compat_path))
+                    except HTTPException:
+                        raise
+                    except Exception as exc:
+                        try:
+                            tmp_mp4.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        raise HTTPException(500, detail=f"Impossible de préparer la lecture vidéo : {exc}")
+            return _FastMediaFileResponse(
+                compat_path,
+                media_type="video/mp4",
+                headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"},
+            )
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+    return _FastMediaFileResponse(actual, headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
 
 
 class OpenExternalMediaReq(BaseModel):
@@ -419,9 +243,11 @@ class OpenExternalMediaReq(BaseModel):
 
 @router.post("/api/media/open-external")
 def api_open_media_external(req: OpenExternalMediaReq):
-    actual = resolve_actual_path(unquote(req.path or ""))
+    actual = resolve_actual_path(unquote(req.path or ""), restrict_to_library=True)
     if not actual or not actual.is_file():
         raise HTTPException(status_code=404, detail="Fichier introuvable")
+    if actual.suffix.lower() not in ALL_MEDIA_EXTS:
+        raise HTTPException(status_code=403, detail="Type de fichier non autorisé pour l'ouverture externe.")
     try:
         if sys.platform.startswith("win") or hasattr(os, "startfile"):
             os.startfile(str(actual))
@@ -434,60 +260,63 @@ def api_open_media_external(req: OpenExternalMediaReq):
     return {"status": "ok", "path": str(actual)}
 
 
-@router.get("/thumb")
-def serve_thumbnail(path: str = ""):
-    if not path or not path.strip():
-        return Response(content=EMPTY_SVG, media_type="image/svg+xml")
+_THUMB_GEN_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="thumb-gen")
 
-    actual = resolve_actual_path(unquote(path))
-    if not actual:
-        return Response(content=EMPTY_SVG, media_type="image/svg+xml", status_code=200)
+
+@router.get("/thumb")
+async def serve_thumbnail(path: str = "", v: str = ""):
+    if not path or not path.strip():
+        return Response(content=EMPTY_SVG, media_type="image/svg+xml", headers={"X-Content-Type-Options": "nosniff"})
+
+    actual = resolve_actual_path(unquote(path), restrict_to_library=True)
+    if not actual or actual.suffix.lower() not in ALL_MEDIA_EXTS:
+        return Response(content=EMPTY_SVG, media_type="image/svg+xml", status_code=200, headers={"X-Content-Type-Options": "nosniff"})
 
     _, dest_dir = get_active_db_and_dest()
-    cache_dir = get_library_tech_dir(dest_dir, "Miniatures_Cache")
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    thumb_path, hash_key, cache_hit = get_cached_thumbnail(actual, dest_dir)
+    if not cache_hit:
+        loop = asyncio.get_running_loop()
+        try:
+            thumb_path, hash_key = await asyncio.wait_for(
+                loop.run_in_executor(_THUMB_GEN_EXECUTOR, ensure_thumbnail, actual, dest_dir),
+                timeout=8.0,
+            )
+        except asyncio.TimeoutError:
+            return Response(
+                EMPTY_SVG,
+                media_type="image/svg+xml",
+                headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+            )
+    if thumb_path is not None and thumb_path.exists():
+        cache_hdr = (
+            {"Cache-Control": "public, max-age=31536000, immutable", "ETag": f'"{hash_key}"', "X-Content-Type-Options": "nosniff"}
+            if v
+            else {"Cache-Control": "public, max-age=60, must-revalidate", "ETag": f'"{hash_key}"', "X-Content-Type-Options": "nosniff"}
+        )
+        return FileResponse(thumb_path, media_type="image/webp", headers=cache_hdr)
 
-    stat = actual.stat()
-    hash_key = hashlib.md5(f"{actual}_{stat.st_size}_{int(stat.st_mtime)}".encode("utf-8")).hexdigest()
-    thumb_path = cache_dir / f"{hash_key}.webp"
-
-    if thumb_path.exists():
-        return FileResponse(thumb_path, media_type="image/webp", headers={"Cache-Control": "public, max-age=31536000, immutable"})
-
-    ext = actual.suffix.lower()
-    try:
-        if ext in VIDEO_EXTS:
-            cap = cv2.VideoCapture(str(actual))
-            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-            if total_frames > 10:
-                cap.set(cv2.CAP_PROP_POS_FRAMES, min(30, total_frames // 3))
-            ret, frame = cap.read()
-            cap.release()
-            if ret and frame is not None:
-                h, w = frame.shape[:2]
-                scale = 360.0 / max(h, w)
-                if scale < 1.0:
-                    frame = cv2.resize(frame, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
-                cv2.imwrite(str(thumb_path), frame, [int(cv2.IMWRITE_WEBP_QUALITY), 78])
-                return FileResponse(thumb_path, media_type="image/webp", headers={"Cache-Control": "public, max-age=31536000, immutable"})
-        else:
-            with Image.open(actual) as im:
-                try:
-                    im.draft("RGB", (720, 720))
-                except Exception:
-                    pass
-                im.thumbnail((360, 360), Image.Resampling.BILINEAR)
-                if im.mode not in ("RGB", "RGBA"):
-                    im = im.convert("RGB")
-                im.save(thumb_path, "WEBP", quality=78, method=1)
-                return FileResponse(thumb_path, media_type="image/webp", headers={"Cache-Control": "public, max-age=31536000, immutable"})
-    except Exception:
-        pass
-
-    return FileResponse(actual)
+    if actual.suffix.lower() in VIDEO_EXTS:
+        return Response(
+            EMPTY_SVG,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=3600", "ETag": f'"{hash_key}-fail"', "X-Content-Type-Options": "nosniff"},
+        )
+    return FileResponse(actual, headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
 
-@router.get("/api/dialog/browse")
+@router.post("/api/thumbs/prewarm")
+def api_prewarm_thumbnails(limit: int = 240, background: bool = False):
+    if background:
+        threading.Thread(
+            target=prewarm_thumbnails_for_library,
+            kwargs={"limit": limit, "stop_event": lambda: STATE.stop_requested},
+            daemon=True,
+        ).start()
+        return {"status": "started", "limit": max(1, min(2000, int(limit)))}
+    return {"status": "ok", **prewarm_thumbnails_for_library(limit=limit)}
+
+
+@router.post("/api/dialog/browse")
 def api_browse(mode: str = "folder"):
     return {"paths": open_native_dialog(mode=mode)}
 
@@ -518,6 +347,358 @@ def api_delete_all_notifications():
 @router.get("/api/activities")
 def api_list_activities():
     return {"activities": list_activity_entries(limit=200)}
+
+
+def _ensure_error_resolutions_table(conn: sqlite3.Connection) -> None:
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS error_resolutions (
+            error_key TEXT PRIMARY KEY,
+            kind TEXT DEFAULT '',
+            file_path TEXT DEFAULT '',
+            file_name TEXT DEFAULT '',
+            reason TEXT DEFAULT '',
+            source TEXT DEFAULT '',
+            resolution TEXT NOT NULL,
+            resolved_at TEXT NOT NULL
+        )
+    """)
+
+
+class ErrorResolutionPayload(BaseModel):
+    action: str
+    items: list[dict] = []
+
+
+@router.get("/api/activities/errors")
+def api_activities_errors():
+    """Consolide erreurs en direct, fichiers en erreur/sans métadonnées en base, historique et résolutions."""
+    with STATE._lock:
+        live_failed = list(STATE.current_failed_files)
+        live_missing = list(STATE.missing_meta_files)
+        live_running = bool(STATE.is_running)
+        live_task = str(STATE.active_task or "IDLE")
+        live_step = str(STATE.current_step or "")
+
+    db_errors: list[dict] = []
+    db_missing_meta: list[dict] = []
+    db_errors_total = 0
+    db_missing_meta_total = 0
+    resolved_errors: list[dict] = []
+    conn = get_db()
+    try:
+        _ensure_error_resolutions_table(conn)
+        cur = conn.cursor()
+        for rr in cur.execute(
+            "SELECT error_key, kind, file_path, file_name, reason, source, resolution, resolved_at FROM error_resolutions ORDER BY resolved_at DESC LIMIT 500"
+        ).fetchall():
+            resolved_errors.append({
+                "error_key": rr["error_key"],
+                "kind": rr["kind"] or "",
+                "path": rr["file_path"] or "",
+                "name": rr["file_name"] or "Fichier",
+                "reason": rr["reason"] or "",
+                "source": rr["source"] or "",
+                "resolution": rr["resolution"] or "ignored",
+                "resolved_at": rr["resolved_at"] or "",
+            })
+        db_errors_total = int(
+            cur.execute("SELECT COUNT(*) FROM processed_files WHERE status = 'error'").fetchone()[0] or 0
+        )
+        for r in cur.execute(
+            """
+            SELECT source_path, dest_path, status
+            FROM processed_files
+            WHERE status = 'error'
+            ORDER BY rowid DESC
+            LIMIT 200
+            """
+        ).fetchall():
+            p = str(r["dest_path"] or r["source_path"] or "")
+            db_errors.append({
+                "path": p,
+                "source_path": str(r["source_path"] or ""),
+                "name": Path(p).name if p else "Fichier",
+                "reason": "Erreur lors du traitement du fichier",
+            })
+
+        db_missing_meta_total = int(
+            cur.execute(
+                f"SELECT COUNT(*) FROM processed_files WHERE ({MISSING_META_SQL_CONDITION}) AND COALESCE(status, '') != 'error'"
+            ).fetchone()[0] or 0
+        )
+        for r in cur.execute(
+            f"""
+            SELECT source_path, dest_path, status
+            FROM processed_files
+            WHERE ({MISSING_META_SQL_CONDITION}) AND COALESCE(status, '') != 'error'
+            ORDER BY rowid DESC
+            LIMIT 200
+            """
+        ).fetchall():
+            p = str(r["dest_path"] or r["source_path"] or "")
+            db_missing_meta.append({
+                "path": p,
+                "source_path": str(r["source_path"] or ""),
+                "name": Path(p).name if p else "Fichier",
+                "reason": "Aucune métadonnée exploitable (JSON/EXIF/nom)",
+            })
+    finally:
+        conn.close()
+
+    history_errors: list[dict] = []
+    for entry in list_activity_entries(limit=150):
+        ff = entry.get("failed_files") or []
+        f_cnt = int(entry.get("failed_count") or 0)
+        st_val = str(entry.get("status") or "").lower()
+        reason_txt = str(entry.get("reason") or "").strip()
+        if f_cnt > 0 or ff or st_val in ("error", "partial") or reason_txt:
+            history_errors.append({
+                "activity_id": entry.get("activity_id"),
+                "title": entry.get("title") or "Activité",
+                "action_type": entry.get("action_type") or "",
+                "status": st_val,
+                "library_name": entry.get("library_name") or "",
+                "finished_at": entry.get("finished_at") or entry.get("started_at") or "",
+                "failed_count": f_cnt,
+                "reason": reason_txt,
+                "failed_files": ff,
+            })
+
+    _, active_dest = get_active_db_and_dest()
+    conn_corr = get_db()
+    try:
+        unreadable_media = get_failed_thumbnails(conn=conn_corr, dest_dir=active_dest)
+    finally:
+        conn_corr.close()
+    return {
+        "live": {
+            "is_running": live_running,
+            "active_task": live_task,
+            "current_step": live_step,
+            "failed_files": live_failed,
+            "missing_meta_files": live_missing,
+        },
+        "db_errors_total": db_errors_total,
+        "db_errors": db_errors,
+        "db_missing_meta_total": db_missing_meta_total,
+        "db_missing_meta": db_missing_meta,
+        "unreadable_media_total": len(unreadable_media),
+        "unreadable_media": unreadable_media,
+        "history_errors": history_errors,
+        "resolved_errors": resolved_errors,
+        "resolved_keys": [r["error_key"] for r in resolved_errors],
+    }
+
+
+class CorruptedActionPayload(BaseModel):
+    action: str  # 'ignore' | 'delete' | 'ignore_all'
+    path: str = ""
+    paths: list[str] = []
+
+
+@router.post("/api/activities/corrupted/action")
+def api_corrupted_media_action(payload: CorruptedActionPayload):
+    """Permet d'ignorer ou de supprimer définitivement un ou plusieurs médias corrompus."""
+    from media_thumbnails import _FAILED_THUMBS, _FAILED_THUMBS_LOCK, _clear_failed_thumbnail
+    from database import ensure_corrupted_files_table, resolve_actual_path
+    from library_manager import get_library_tech_dir
+
+    act = str(payload.action or "").strip().lower()
+    if act not in ("ignore", "delete", "ignore_all"):
+        raise HTTPException(400, "Action invalide.")
+
+    _, active_dest = get_active_db_and_dest()
+    targets = [str(p).strip() for p in (payload.paths or []) if str(p).strip()]
+    if payload.path and str(payload.path).strip():
+        targets.append(str(payload.path).strip())
+
+    conn = get_db()
+    try:
+        ensure_corrupted_files_table(conn)
+        if act == "ignore_all":
+            current_rows = get_failed_thumbnails(conn=conn, dest_dir=active_dest)
+            targets = [str(r.get("path") or "").strip() for r in current_rows if r.get("path")]
+
+        updated = 0
+        for raw_p in targets:
+            norm_p = os.path.normcase(raw_p)
+            name = Path(raw_p).name or raw_p
+            if act in ("ignore", "ignore_all"):
+                conn.execute(
+                    """
+                    INSERT INTO corrupted_files (path, name, reason, media_kind, ignored)
+                    VALUES (?, ?, '', 'photo', 1)
+                    ON CONFLICT(path) DO UPDATE SET ignored = 1
+                    """,
+                    (raw_p, name),
+                )
+                _clear_failed_thumbnail(Path(raw_p))
+                updated += 1
+            elif act == "delete":
+                actual = resolve_actual_path(raw_p, restrict_to_library=True)
+                if actual and actual.exists() and actual.is_file():
+                    try:
+                        actual.unlink()
+                    except OSError:
+                        pass
+                conn.execute("DELETE FROM corrupted_files WHERE path = ?", (raw_p,))
+                conn.execute("DELETE FROM processed_files WHERE dest_path = ? OR source_path = ?", (raw_p, raw_p))
+                with _FAILED_THUMBS_LOCK:
+                    _FAILED_THUMBS.pop(norm_p, None)
+                updated += 1
+        conn.commit()
+        return {"status": "ok", "updated": updated}
+    finally:
+        conn.close()
+
+
+_CORRUPT_SCAN_LOCK = threading.Lock()
+_CORRUPT_SCAN_STATE: dict = {"running": False, "checked": 0, "total": 0, "corrupted_found": 0}
+
+
+def _run_corrupted_videos_scan(db_path: Path, dest_dir: Path) -> dict:
+    from concurrent.futures import ThreadPoolExecutor
+    from media_frames import check_video_integrity
+    from media_thumbnails import compute_thumbnail_key, _record_failed_thumbnail, _clear_failed_thumbnail
+    from database import ensure_corrupted_files_table
+
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        ensure_corrupted_files_table(conn)
+        rows = conn.execute(
+            """
+            SELECT dest_path FROM processed_files
+            WHERE is_duplicate = 0 AND is_trashed = 0 AND dest_path IS NOT NULL
+              AND media_kind = 'video'
+            ORDER BY COALESCE(timestamp, 0) DESC
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+
+    targets: list[Path] = []
+    for r in rows:
+        ap = resolve_actual_path(r["dest_path"], restrict_to_library=True)
+        if ap and ap.is_file() and ap.suffix.lower() in VIDEO_EXTS:
+            targets.append(ap)
+
+    total = len(targets)
+    with _CORRUPT_SCAN_LOCK:
+        _CORRUPT_SCAN_STATE.update({"running": True, "checked": 0, "total": total, "corrupted_found": 0})
+
+    cache_dir = get_library_tech_dir(dest_dir, "data/thumbnails/cache")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    checked = 0
+    found = 0
+
+    def _audit_one(vp: Path) -> tuple[Path, bool, str]:
+        ok, reason = check_video_integrity(vp, deep=True)
+        return vp, ok, reason
+
+    try:
+        if targets:
+            workers = max(1, min(4, os.cpu_count() or 2, len(targets)))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for vp, ok, reason in pool.map(_audit_one, targets):
+                    checked += 1
+                    try:
+                        hk = compute_thumbnail_key(vp)
+                    except OSError:
+                        hk = ""
+                    if not ok:
+                        found += 1
+                        if hk:
+                            try:
+                                (cache_dir / f"{hk}.webp").unlink(missing_ok=True)
+                                (cache_dir / f"{hk}.fail").write_text((reason or "Vidéo corrompue ou tronquée")[:260], encoding="utf-8")
+                            except OSError:
+                                pass
+                        _record_failed_thumbnail(vp, hk, reason or "Vidéo corrompue ou tronquée")
+                    else:
+                        if hk:
+                            try:
+                                (cache_dir / f"{hk}.fail").unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                        _clear_failed_thumbnail(vp)
+                    if checked % 5 == 0 or checked == total:
+                        with _CORRUPT_SCAN_LOCK:
+                            _CORRUPT_SCAN_STATE.update({"checked": checked, "corrupted_found": found})
+    finally:
+        with _CORRUPT_SCAN_LOCK:
+            _CORRUPT_SCAN_STATE.update({"running": False, "checked": checked, "total": total, "corrupted_found": found})
+    return {"checked": checked, "total": total, "corrupted_found": found}
+
+
+@router.get("/api/activities/corrupted/scan")
+def api_get_corrupted_scan_status():
+    with _CORRUPT_SCAN_LOCK:
+        return dict(_CORRUPT_SCAN_STATE)
+
+
+@router.post("/api/activities/corrupted/scan")
+def api_start_corrupted_videos_scan(background: bool = True):
+    """Analyse l'intégrité réelle de toutes les vidéos (détecte les fichiers tronqués/corrompus même avec miniature déjà en cache)."""
+    with _CORRUPT_SCAN_LOCK:
+        if _CORRUPT_SCAN_STATE.get("running"):
+            return {"status": "running", **_CORRUPT_SCAN_STATE}
+    db_path, dest_dir = get_active_db_and_dest()
+    if not db_path.exists():
+        return {"status": "ok", "checked": 0, "total": 0, "corrupted_found": 0}
+    if background:
+        threading.Thread(target=_run_corrupted_videos_scan, args=(db_path, dest_dir), daemon=True).start()
+        return {"status": "started"}
+    return {"status": "ok", **_run_corrupted_videos_scan(db_path, dest_dir)}
+
+
+@router.post("/api/activities/errors/resolve")
+def api_resolve_activity_errors(payload: ErrorResolutionPayload):
+    """Marque des erreurs comme corrigées, ignorées, ou les rétablit dans la liste active."""
+    act = str(payload.action or "").strip().lower()
+    if act not in ("ignore", "fix", "restore", "clear_history"):
+        raise HTTPException(400, "Action de résolution invalide.")
+    conn = get_db()
+    try:
+        _ensure_error_resolutions_table(conn)
+        if act == "clear_history":
+            conn.execute("DELETE FROM error_resolutions")
+            conn.commit()
+            return {"status": "ok", "count": 0}
+        now_iso = datetime.now().isoformat(timespec="seconds")
+        count = 0
+        for it in payload.items or []:
+            ekey = str(it.get("error_key") or "").strip()
+            if not ekey:
+                ekey = f"{it.get('kind', '')}|{it.get('path', '')}|{it.get('reason', '')}"
+            if not ekey or ekey == "||":
+                continue
+            if act == "restore":
+                conn.execute("DELETE FROM error_resolutions WHERE error_key = ?", (ekey,))
+            else:
+                res_val = "fixed" if act == "fix" else "ignored"
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO error_resolutions
+                    (error_key, kind, file_path, file_name, reason, source, resolution, resolved_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        ekey,
+                        str(it.get("kind") or ""),
+                        str(it.get("path") or ""),
+                        str(it.get("name") or "Fichier"),
+                        str(it.get("reason") or ""),
+                        str(it.get("source") or ""),
+                        res_val,
+                        now_iso,
+                    ),
+                )
+            count += 1
+        conn.commit()
+        return {"status": "ok", "count": count}
+    finally:
+        conn.close()
 
 
 class ClientActivityLogPayload(BaseModel):
@@ -613,9 +794,60 @@ def api_check_activities_sources():
     return {"status": "checking"}
 
 
+_SSE_SHUTDOWN = threading.Event()
+
+
+def clear_sse_shutdown() -> None:
+    _SSE_SHUTDOWN.clear()
+
+
+def request_sse_shutdown() -> None:
+    _SSE_SHUTDOWN.set()
+
+
 @router.get("/api/pipeline/status")
 def api_pipeline_status():
     return STATE.to_dict()
+
+
+@router.get("/api/pipeline/stream")
+async def api_pipeline_stream(request: Request):
+    """Flux SSE temps réel des mises à jour d'état pipeline et préchauffage miniatures."""
+
+    async def _event_gen():
+        last_raw = None
+        idle_slices = 0
+        yield "retry: 3000\n\n"
+        while not _SSE_SHUTDOWN.is_set():
+            if await request.is_disconnected():
+                break
+            payload = STATE.to_dict()
+            raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+            prewarm_running = bool((payload.get("thumbs_prewarm") or {}).get("running"))
+            is_active = bool(payload.get("is_running")) or prewarm_running
+
+            if raw != last_raw:
+                last_raw = raw
+                idle_slices = 0
+                yield f"data: {raw}\n\n"
+            else:
+                idle_slices += 1
+                # Heartbeat périodique (~15 s) pour maintenir la connexion proprement
+                if idle_slices >= 60:
+                    idle_slices = 0
+                    yield ": keepalive\n\n"
+
+            wait_steps = 2 if is_active else 6
+            for _ in range(wait_steps):
+                if _SSE_SHUTDOWN.is_set() or await request.is_disconnected():
+                    return
+                await asyncio.sleep(0.25)
+
+    return StreamingResponse(
+        _event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/api/pipeline/run_task")
@@ -670,8 +902,14 @@ def api_save_settings_route(payload: SettingsPayload):
     if ui_accent not in {"default", "blue", "slate", "midnight", "custom"}:
         ui_accent = "default"
     ui_accent_custom = (payload.ui_accent_custom or "#6366f1").strip()
-    if not (ui_accent_custom.startswith("#") and len(ui_accent_custom) == 7):
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", ui_accent_custom):
         ui_accent_custom = "#6366f1"
+    tz_clean = (payload.timezone or "Europe/Paris").strip() or "Europe/Paris"
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(tz_clean)
+    except Exception:
+        raise HTTPException(status_code=400, detail=f"Fuseau horaire invalide : {tz_clean}")
     ui_tile_radius = (payload.ui_tile_radius or "rounded").strip().lower()
     if ui_tile_radius not in {"rounded", "soft", "square"}:
         ui_tile_radius = "rounded"
@@ -681,18 +919,42 @@ def api_save_settings_route(payload: SettingsPayload):
     ui_lightbox_style = (payload.ui_lightbox_style or "studio").strip().lower()
     if ui_lightbox_style not in {"studio", "classic"}:
         ui_lightbox_style = "studio"
+    copy_mode = str(payload.takeout_default_album_copy_mode or "ALBUMS_ONLY").strip().upper()
+    if copy_mode not in {"ALBUMS_ONLY", "YEAR_ONLY", "BOTH"}:
+        copy_mode = "ALBUMS_ONLY"
+    cur_cfg = load_settings()
+    if (
+        payload.online_map_enabled is None
+        and payload.online_translate_enabled is None
+        and payload.online_updates_enabled is None
+        and payload.offline_mode is not None
+    ):
+        legacy_on = not bool(payload.offline_mode)
+        opt_map = legacy_on
+        opt_tr = legacy_on
+        opt_upd = legacy_on
+    else:
+        opt_map = bool(cur_cfg.get("online_map_enabled", False) if payload.online_map_enabled is None else payload.online_map_enabled)
+        opt_tr = bool(cur_cfg.get("online_translate_enabled", False) if payload.online_translate_enabled is None else payload.online_translate_enabled)
+        opt_upd = bool(cur_cfg.get("online_updates_enabled", False) if payload.online_updates_enabled is None else payload.online_updates_enabled)
     saved = save_settings({
         "scanned_folders": [p.strip() for p in payload.scanned_folders if p.strip()],
         "takeout_extract_dir": payload.takeout_extract_dir.strip(),
         "takeout_default_architecture": arch,
+        "takeout_default_album_copy_mode": copy_mode,
         "takeout_default_fix_metadata": bool(payload.takeout_default_fix_metadata),
+        "takeout_auto_merge_duplicates": bool(payload.takeout_auto_merge_duplicates),
         "takeout_default_delete_zips": bool(payload.takeout_default_delete_zips),
         "takeout_timezone_mode": tz_mode,
         "takeout_use_gps_timezone": (tz_mode == "GPS_OR_SETTINGS"),
-        "timezone": payload.timezone.strip(),
+        "timezone": tz_clean,
         "language": payload.language.strip(),
         "home_country": (payload.home_country or "").strip(),
+        "online_map_enabled": opt_map,
+        "online_translate_enabled": opt_tr,
+        "online_updates_enabled": opt_upd,
         "gpu_mode": payload.gpu_mode.strip(),
+        "performance_profile": (payload.performance_profile or "balanced").strip().lower(),
         "ocr_engine": (payload.ocr_engine or "paddleocr").strip().lower(),
         "faces_model": (payload.faces_model or "buffalo_l").strip(),
         "clip_model": (payload.clip_model or "vit-b-32").strip().lower(),
@@ -713,21 +975,28 @@ def api_save_settings_route(payload: SettingsPayload):
             db_p, _ = get_active_db_and_dest()
             if db_p.exists():
                 conn = get_db()
-                cols = {r[1] for r in conn.execute("PRAGMA table_info(processed_files)").fetchall()}
-                if prev_faces != saved["faces_model"] and "faces_model" in cols:
-                    conn.execute(
-                        "UPDATE processed_files SET faces_model = ? WHERE faces_scanned = 1 AND (faces_model IS NULL OR faces_model = '')",
-                        (prev_faces,),
-                    )
-                if prev_clip != saved["clip_model"] and "clip_model" in cols:
-                    conn.execute(
-                        "UPDATE processed_files SET clip_model = ? WHERE clip_scanned = 1 AND (clip_model IS NULL OR clip_model = '')",
-                        (prev_clip,),
-                    )
-                conn.commit()
-                conn.close()
+                try:
+                    cols = {r[1] for r in conn.execute("PRAGMA table_info(processed_files)").fetchall()}
+                    if prev_faces != saved["faces_model"] and "faces_model" in cols:
+                        conn.execute(
+                            "UPDATE processed_files SET faces_model = ? WHERE faces_scanned = 1 AND (faces_model IS NULL OR faces_model = '')",
+                            (prev_faces,),
+                        )
+                    if prev_clip != saved["clip_model"] and "clip_model" in cols:
+                        conn.execute(
+                            "UPDATE processed_files SET clip_model = ? WHERE clip_scanned = 1 AND (clip_model IS NULL OR clip_model = '')",
+                            (prev_clip,),
+                        )
+                    conn.commit()
+                finally:
+                    conn.close()
         except Exception:
             pass
+    import sys as _sys
+    for _mod_name in ("fusion_takeout_complet", "engines.fusion_takeout_complet", "backend.engines.fusion_takeout_complet"):
+        _fusion_tz = _sys.modules.get(_mod_name)
+        if _fusion_tz is not None and hasattr(_fusion_tz, "worker_tz_mode"):
+            _fusion_tz.worker_tz_mode = None
     return {"status": "saved", "settings": saved}
 
 
@@ -737,7 +1006,7 @@ def api_backup_database():
     if not db_path.exists():
         raise HTTPException(404, "Aucune base de données active trouvée.")
 
-    backup_dir = get_library_tech_dir(dest_dir, "Sauvegardes_DB")
+    backup_dir = get_library_tech_dir(dest_dir, "data/backups")
     backup_dir.mkdir(parents=True, exist_ok=True)
     ts_str = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     backup_file = backup_dir / f"{db_path.stem}_backup_{ts_str}.db.bak"
@@ -745,10 +1014,12 @@ def api_backup_database():
     try:
         src_conn = sqlite3.connect(db_path, timeout=30.0)
         dst_conn = sqlite3.connect(backup_file, timeout=30.0)
-        with dst_conn:
-            src_conn.backup(dst_conn)
-        dst_conn.close()
-        src_conn.close()
+        try:
+            with dst_conn:
+                src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+            src_conn.close()
         size_mb = round(backup_file.stat().st_size / (1024 * 1024), 2)
         log_library_action(
             "DB_BACKUP",
@@ -768,49 +1039,55 @@ def api_reset_tool(payload: ResetToolPayload):
 
     tool = payload.tool.upper()
     conn = get_db()
-    cur = conn.cursor()
-    _, dest_dir = get_active_db_and_dest()
+    try:
+        cur = conn.cursor()
+        _, dest_dir = get_active_db_and_dest()
 
-    if tool == "FACES":
-        cur.execute("DELETE FROM faces")
-        cur.execute("DELETE FROM persons")
-        cur.execute("UPDATE processed_files SET faces_scanned = 0, faces_model = NULL")
-        thumbs_dir = get_library_tech_dir(dest_dir, "Miniatures_Visages")
-        if thumbs_dir.exists():
-            shutil.rmtree(thumbs_dir, ignore_errors=True)
-    elif tool == "OCR":
-        cur.execute("DELETE FROM ocr_results")
-        cur.execute("DELETE FROM ocr_fts")
-        cur.execute("UPDATE processed_files SET ocr_scanned = 0")
-    elif tool == "CLIP":
-        cur.execute("UPDATE processed_files SET clip_scanned = 0, clip_embedding = NULL, clip_model = NULL")
-    elif tool == "SIMILAR":
-        cur.execute("UPDATE processed_files SET phash = NULL, video_hash = NULL")
-    elif tool == "DEDUP":
-        q_dir = get_library_tech_dir(dest_dir, "Doublons_Quarantaine")
-        cur.execute("SELECT source_path, dest_path, original_dest_path FROM processed_files WHERE is_duplicate = 1 AND dest_path IS NOT NULL")
-        for r in cur.fetchall():
-            curr_dest = Path(r["dest_path"])
-            orig_dest = Path(r["original_dest_path"]) if r["original_dest_path"] else curr_dest
-            q_file = curr_dest if curr_dest.exists() else (q_dir / orig_dest.name)
-            if q_file.exists() and orig_dest != q_file and not orig_dest.exists():
-                orig_dest.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    shutil.move(q_file, orig_dest)
-                    cur.execute("UPDATE processed_files SET dest_path = ? WHERE source_path = ?", (str(orig_dest), r["source_path"]))
-                except Exception:
-                    pass
-        cols = {r[1] for r in cur.execute("PRAGMA table_info(processed_files)")}
-        if "master_path" in cols:
-            cur.execute("UPDATE processed_files SET blake3_hash = NULL, is_duplicate = 0, duplicate_of = NULL, master_path = NULL, dup_type = NULL")
+        if tool == "FACES":
+            cur.execute("DELETE FROM faces")
+            cur.execute("DELETE FROM persons")
+            cur.execute("UPDATE processed_files SET faces_scanned = 0, faces_model = NULL")
+            thumbs_dir = get_library_tech_dir(dest_dir, "data/thumbnails/faces")
+            if thumbs_dir.exists():
+                shutil.rmtree(thumbs_dir, ignore_errors=True)
+        elif tool == "OCR":
+            cur.execute("DELETE FROM ocr_results")
+            cur.execute("DELETE FROM ocr_fts")
+            cur.execute("UPDATE processed_files SET ocr_scanned = 0")
+        elif tool == "CLIP":
+            cur.execute("UPDATE processed_files SET clip_scanned = 0, clip_embedding = NULL, clip_model = NULL")
+        elif tool == "SIMILAR":
+            cur.execute("UPDATE processed_files SET phash = NULL, video_hash = NULL")
+        elif tool == "DEDUP":
+            q_dir = get_library_tech_dir(dest_dir, "quarantaine/doublons")
+            cur.execute("SELECT source_path, dest_path, original_dest_path FROM processed_files WHERE is_duplicate = 1 AND dest_path IS NOT NULL")
+            for r in cur.fetchall():
+                curr_dest = Path(r["dest_path"])
+                orig_dest = Path(r["original_dest_path"]) if r["original_dest_path"] else curr_dest
+                q_file = curr_dest if curr_dest.exists() else (q_dir / orig_dest.name)
+                if q_file.exists() and orig_dest != q_file and not orig_dest.exists():
+                    orig_dest.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        shutil.move(q_file, orig_dest)
+                        cur.execute("UPDATE processed_files SET dest_path = ? WHERE source_path = ?", (str(orig_dest), r["source_path"]))
+                    except Exception:
+                        pass
+            cols = {r[1] for r in cur.execute("PRAGMA table_info(processed_files)")}
+            if "master_path" in cols:
+                cur.execute("UPDATE processed_files SET blake3_hash = NULL, is_duplicate = 0, duplicate_of = NULL, master_path = NULL, dup_type = NULL")
+            else:
+                cur.execute("UPDATE processed_files SET blake3_hash = NULL, is_duplicate = 0, duplicate_of = NULL")
         else:
-            cur.execute("UPDATE processed_files SET blake3_hash = NULL, is_duplicate = 0, duplicate_of = NULL")
-    else:
-        conn.close()
-        raise HTTPException(400, f"Outil inconnu : {tool}")
+            raise HTTPException(400, f"Outil inconnu : {tool}")
 
-    conn.commit()
-    conn.close()
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        from database import invalidate_library_query_caches
+        invalidate_library_query_caches()
+    except Exception:
+        pass
     log_library_action("TOOL_RESET", "Réinitialisation d'outil", f"Données réinitialisées pour {tool}")
     return {"status": "reset", "tool": tool}
 
@@ -818,27 +1095,47 @@ def api_reset_tool(payload: ResetToolPayload):
 @router.post("/api/database/prune_missing")
 def api_prune_missing_files():
     conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT source_path, dest_path FROM processed_files")
-    missing_sources = []
-    for r in cur.fetchall():
-        dp = r["dest_path"]
-        sp = r["source_path"]
-        if not resolve_actual_path(dp or "") and not (sp and Path(sp).exists()):
-            missing_sources.append((sp,))
+    missing_sources: list[str] = []
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT source_path, dest_path FROM processed_files")
+        for r in cur.fetchall():
+            dp = r["dest_path"]
+            sp = r["source_path"]
+            if not resolve_actual_path(dp or "") and not (sp and Path(sp).exists()):
+                missing_sources.append(sp)
 
+        if missing_sources:
+            for i in range(0, len(missing_sources), 900):
+                chunk = missing_sources[i : i + 900]
+                ph = ",".join("?" for _ in chunk)
+                cur.execute(f"DELETE FROM faces WHERE source_path IN ({ph})", chunk)
+                cur.execute(f"DELETE FROM ocr_results WHERE source_path IN ({ph})", chunk)
+                try:
+                    cur.execute(f"DELETE FROM ocr_fts WHERE source_path IN ({ph})", chunk)
+                except Exception:
+                    pass
+                cur.execute(f"DELETE FROM media_categories WHERE source_path IN ({ph})", chunk)
+                cur.execute(f"DELETE FROM custom_group_items WHERE item_key IN ({ph})", chunk)
+                cur.execute(f"DELETE FROM processed_files WHERE source_path IN ({ph})", chunk)
+            try:
+                cur.execute("DELETE FROM persons WHERE person_id NOT IN (SELECT DISTINCT person_id FROM faces WHERE person_id IS NOT NULL)")
+            except Exception:
+                pass
+            conn.commit()
+    finally:
+        conn.close()
     if missing_sources:
-        cur.executemany("DELETE FROM faces WHERE source_path = ?", missing_sources)
-        cur.executemany("DELETE FROM ocr_results WHERE source_path = ?", missing_sources)
-        cur.executemany("DELETE FROM processed_files WHERE source_path = ?", missing_sources)
-        conn.commit()
-    conn.close()
-    if missing_sources:
+        try:
+            from database import invalidate_library_query_caches
+            invalidate_library_query_caches()
+        except Exception:
+            pass
         log_library_action(
             "DB_PRUNE",
             "Nettoyage des fichiers absents",
             f"{len(missing_sources)} fichier(s) absent(s) retiré(s) de la base",
-            files=[build_file_entry(s[0]) for s in missing_sources],
+            files=[build_file_entry(s) for s in missing_sources],
         )
     return {"status": "ok", "removed_count": len(missing_sources)}
 
@@ -1034,35 +1331,56 @@ def _count_stale_model_media(module_id: str, target_model: str, include_unknown:
         if not db_p.exists():
             return 0
         conn = get_db()
-        cur = conn.cursor()
-        cols = {r[1] for r in cur.execute("PRAGMA table_info(processed_files)").fetchall()}
-        scan_col = "faces_scanned" if module_id == "faces" else "clip_scanned"
-        model_col = "faces_model" if module_id == "faces" else "clip_model"
-        if scan_col not in cols:
+        try:
+            cur = conn.cursor()
+            cols = {r[1] for r in cur.execute("PRAGMA table_info(processed_files)").fetchall()}
+            scan_col = "faces_scanned" if module_id == "faces" else "clip_scanned"
+            model_col = "faces_model" if module_id == "faces" else "clip_model"
+            if scan_col not in cols:
+                return 0
+            if model_col not in cols:
+                sql = f"SELECT COUNT(*) FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND {scan_col} = 1"
+                return int(cur.execute(sql).fetchone()[0] or 0) if include_unknown else 0
+            if include_unknown:
+                sql = (
+                    f"SELECT COUNT(*) FROM processed_files "
+                    f"WHERE is_duplicate = 0 AND is_trashed = 0 AND {scan_col} = 1 "
+                    f"AND ({model_col} IS NULL OR {model_col} = '' OR {model_col} != ?)"
+                )
+            else:
+                sql = (
+                    f"SELECT COUNT(*) FROM processed_files "
+                    f"WHERE is_duplicate = 0 AND is_trashed = 0 AND {scan_col} = 1 "
+                    f"AND {model_col} IS NOT NULL AND {model_col} != '' AND {model_col} != ?"
+                )
+            return int(cur.execute(sql, (target_model,)).fetchone()[0] or 0)
+        finally:
             conn.close()
-            return 0
-        if model_col not in cols:
-            sql = f"SELECT COUNT(*) FROM processed_files WHERE is_duplicate = 0 AND is_trashed = 0 AND {scan_col} = 1"
-            cnt = int(cur.execute(sql).fetchone()[0] or 0) if include_unknown else 0
-            conn.close()
-            return cnt
-        if include_unknown:
-            sql = (
-                f"SELECT COUNT(*) FROM processed_files "
-                f"WHERE is_duplicate = 0 AND is_trashed = 0 AND {scan_col} = 1 "
-                f"AND ({model_col} IS NULL OR {model_col} = '' OR {model_col} != ?)"
-            )
-        else:
-            sql = (
-                f"SELECT COUNT(*) FROM processed_files "
-                f"WHERE is_duplicate = 0 AND is_trashed = 0 AND {scan_col} = 1 "
-                f"AND {model_col} IS NOT NULL AND {model_col} != '' AND {model_col} != ?"
-            )
-        cnt = int(cur.execute(sql, (target_model,)).fetchone()[0] or 0)
-        conn.close()
-        return cnt
     except Exception:
         return 0
+
+
+def _dir_has_cached_files(p: Path, max_depth: int = 2) -> bool:
+    try:
+        if not _safe_path_exists(p):
+            return False
+        if not p.is_dir():
+            return True
+        stack: list[tuple[Path, int]] = [(p, 0)]
+        while stack:
+            cur_d, depth = stack.pop()
+            try:
+                with os.scandir(cur_d) as it:
+                    for entry in it:
+                        if entry.is_file(follow_symlinks=False):
+                            return True
+                        if depth < max_depth and entry.is_dir(follow_symlinks=False):
+                            stack.append((Path(entry.path), depth + 1))
+            except OSError:
+                continue
+        return False
+    except OSError:
+        return False
 
 
 def _inspect_ai_module(module_id: str) -> dict:
@@ -1092,14 +1410,7 @@ def _inspect_ai_module(module_id: str) -> dict:
     packages_ok = all(v is not None for v in pkg_versions.values())
     cache_paths = _get_ai_cache_paths(module_id, ocr_engine=ocr_engine, faces_model=faces_model, clip_model=clip_model)
     cache_size_mb = round(sum(_dir_size_mb(p) for p in cache_paths), 1)
-    model_cached = False
-    for p in cache_paths:
-        try:
-            if _safe_path_exists(p) and any(p.rglob("*")):
-                model_cached = True
-                break
-        except OSError:
-            pass
+    model_cached = any(_dir_has_cached_files(p) for p in cache_paths)
     if module_id == "ocr" and ocr_engine == "rapidocr" and packages_ok:
         model_cached = True
 
@@ -1154,7 +1465,7 @@ def _inspect_ai_module(module_id: str) -> dict:
                 "id": fid,
                 "label": fspec["label"],
                 "description": fspec["description"],
-                "cached": any(_safe_path_exists(p) and any(p.rglob("*")) for p in _get_ai_cache_paths("faces", faces_model=fid)),
+                "cached": any(_dir_has_cached_files(p) for p in _get_ai_cache_paths("faces", faces_model=fid)),
             }
             for fid, fspec in FACES_MODEL_SPECS.items()
         ]
@@ -1166,7 +1477,7 @@ def _inspect_ai_module(module_id: str) -> dict:
                 "id": cid,
                 "label": cspec["label"],
                 "description": cspec["description"],
-                "cached": any(_safe_path_exists(p) and any(p.rglob("*")) for p in _get_ai_cache_paths("clip", clip_model=cid)),
+                "cached": any(_dir_has_cached_files(p) for p in _get_ai_cache_paths("clip", clip_model=cid)),
             }
             for cid, cspec in CLIP_MODEL_SPECS.items()
         ]
@@ -1195,9 +1506,10 @@ def _inspect_ai_module(module_id: str) -> dict:
 
 
 def _append_ai_log(line: str):
-    _AI_TASK_STATE["logs"].append(line)
-    if len(_AI_TASK_STATE["logs"]) > 200:
-        _AI_TASK_STATE["logs"] = _AI_TASK_STATE["logs"][-200:]
+    with _AI_TASK_LOCK:
+        _AI_TASK_STATE["logs"].append(line)
+        if len(_AI_TASK_STATE["logs"]) > 200:
+            _AI_TASK_STATE["logs"] = _AI_TASK_STATE["logs"][-200:]
 
 
 def _run_cmd_logged(cmd: list[str]) -> int:
@@ -1497,12 +1809,34 @@ def _fetch_pypi_latest_version(pkg_name: str, timeout_s: float = 3.0) -> str | N
 @router.get("/api/ai/status")
 def api_ai_status():
     modules = [_inspect_ai_module(m) for m in ("faces", "clip", "ocr")]
-    return {"modules": modules, "task": dict(_AI_TASK_STATE)}
+    with _AI_TASK_LOCK:
+        task_snap = {**_AI_TASK_STATE, "logs": list(_AI_TASK_STATE.get("logs") or [])}
+    return {"modules": modules, "task": task_snap}
 
 
 @router.get("/api/ai/check_updates")
 def api_ai_check_updates():
     modules = [_inspect_ai_module(m) for m in ("faces", "clip", "ocr")]
+    if not is_online_updates_enabled():
+        offline_updates = {
+            m["id"]: {
+                "has_update": False,
+                "packages": {
+                    pkg: {"installed": inst_ver, "latest": None, "update_available": False}
+                    for pkg, inst_ver in (m.get("packages") or {}).items()
+                },
+            }
+            for m in modules
+        }
+        return {
+            "checked_at": datetime.now().strftime("%H:%M:%S"),
+            "updates": offline_updates,
+            "total_updates": 0,
+            "network_ok": False,
+            "online_updates_enabled": False,
+            "offline_mode": True,
+        }
+
     updates: dict[str, dict] = {}
     total_updates = 0
     any_online = False
@@ -1539,7 +1873,8 @@ def api_ai_check_updates():
 
 @router.get("/api/ai/task_status")
 def api_ai_task_status():
-    return dict(_AI_TASK_STATE)
+    with _AI_TASK_LOCK:
+        return {**_AI_TASK_STATE, "logs": list(_AI_TASK_STATE.get("logs") or [])}
 
 
 @router.post("/api/ai/action")
@@ -1550,6 +1885,11 @@ def api_ai_action(payload: AiActionPayload):
         raise HTTPException(status_code=400, detail="Module IA inconnu.")
     if act not in ("verify", "install", "update", "uninstall"):
         raise HTTPException(status_code=400, detail="Action IA inconnue.")
+    if act in ("install", "update") and not is_online_updates_enabled():
+        raise HTTPException(
+            status_code=400,
+            detail="Téléchargements en ligne désactivés (100 % hors-ligne par défaut). Activez « Téléchargements & mises à jour » dans Paramètres > Options en ligne pour installer ou mettre à jour un module IA.",
+        )
 
     with _AI_TASK_LOCK:
         if _AI_TASK_STATE["running"]:
@@ -1582,14 +1922,17 @@ def api_ai_action(payload: AiActionPayload):
                     ok = False
                 if not ok:
                     all_ok = False
-            _AI_TASK_STATE["success"] = all_ok
+            with _AI_TASK_LOCK:
+                _AI_TASK_STATE["success"] = all_ok
             _append_ai_log("✓ Opération terminée." if all_ok else "⚠ Opération terminée avec des avertissements/erreurs.")
         except Exception as e:
-            _AI_TASK_STATE["success"] = False
-            _AI_TASK_STATE["error"] = str(e)
+            with _AI_TASK_LOCK:
+                _AI_TASK_STATE["success"] = False
+                _AI_TASK_STATE["error"] = str(e)
             _append_ai_log(f"✗ Erreur : {e}")
         finally:
-            _AI_TASK_STATE["running"] = False
+            with _AI_TASK_LOCK:
+                _AI_TASK_STATE["running"] = False
 
     threading.Thread(target=_worker, daemon=True).start()
     return {"status": "started", "module": mod, "action": act}
@@ -1625,6 +1968,11 @@ def api_ai_reindex_model(payload: ReindexModelPayload):
             cur.execute("DELETE FROM persons WHERE person_id NOT IN (SELECT DISTINCT person_id FROM faces WHERE embedding IS NULL AND person_id IS NOT NULL)")
             cur.execute("UPDATE processed_files SET faces_scanned = 0, faces_model = NULL")
             conn.commit()
+            try:
+                from database import invalidate_library_query_caches
+                invalidate_library_query_caches()
+            except Exception:
+                pass
             return start_specific_task("FACES")
 
         active_clip = _active_clip_model()
@@ -1639,6 +1987,11 @@ def api_ai_reindex_model(payload: ReindexModelPayload):
                 (active_clip,),
             )
         conn.commit()
+        try:
+            from database import invalidate_library_query_caches
+            invalidate_library_query_caches()
+        except Exception:
+            pass
         return start_specific_task("CLIP")
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -1646,6 +1999,7 @@ def api_ai_reindex_model(payload: ReindexModelPayload):
         conn.close()
 
 
+_PROBE_CACHE_LOCK = threading.Lock()
 _EXIFTOOL_TASK_LOCK = threading.Lock()
 _EXIFTOOL_TASK_STATE: dict = {
     "running": False,
@@ -1655,11 +2009,17 @@ _EXIFTOOL_TASK_STATE: dict = {
 _EXIFTOOL_PROBE_CACHE: dict[tuple[str, int, int], tuple[str | None, str | None]] = {}
 
 
-def _probe_exiftool_version(exe_path: Path) -> tuple[str | None, str | None]:
+def _probe_cli_version(
+    exe_path: Path,
+    args: list[str],
+    parser,
+    cache: dict[tuple[str, int, int], tuple[str | None, str | None]],
+) -> tuple[str | None, str | None]:
     try:
         st = exe_path.stat()
         cache_key = (os.path.normcase(str(exe_path)), st.st_mtime_ns, st.st_size)
-        cached = _EXIFTOOL_PROBE_CACHE.get(cache_key)
+        with _PROBE_CACHE_LOCK:
+            cached = cache.get(cache_key)
         if cached is not None:
             return cached
     except Exception:
@@ -1674,13 +2034,8 @@ def _probe_exiftool_version(exe_path: Path) -> tuple[str | None, str | None]:
         }
         if hasattr(subprocess, "CREATE_NO_WINDOW"):
             kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-        out = subprocess.check_output([str(exe_path), "-ver"], **kwargs)
-        lines = [ln.strip() for ln in (out or "").splitlines() if ln.strip()]
-        first_line = lines[0] if lines else ""
-        if re.fullmatch(r'\d+\.\d+(?:\.\d+)?', first_line):
-            res = (first_line, None)
-        else:
-            res = (None, first_line or "Sortie -ver invalide")
+        out = subprocess.check_output([str(exe_path), *args], **kwargs)
+        res = parser(out)
     except subprocess.CalledProcessError as e:
         msg = (e.output or str(e) or "").strip().splitlines()[0] if (e.output or str(e)) else str(e)
         res = (None, msg)
@@ -1688,10 +2043,22 @@ def _probe_exiftool_version(exe_path: Path) -> tuple[str | None, str | None]:
         res = (None, str(e))
 
     if cache_key is not None:
-        if len(_EXIFTOOL_PROBE_CACHE) > 32:
-            _EXIFTOOL_PROBE_CACHE.clear()
-        _EXIFTOOL_PROBE_CACHE[cache_key] = res
+        with _PROBE_CACHE_LOCK:
+            if len(cache) > 32:
+                cache.clear()
+            cache[cache_key] = res
     return res
+
+
+def _probe_exiftool_version(exe_path: Path) -> tuple[str | None, str | None]:
+    def _parse(out: str) -> tuple[str | None, str | None]:
+        lines = [ln.strip() for ln in (out or "").splitlines() if ln.strip()]
+        first_line = lines[0] if lines else ""
+        if re.fullmatch(r'\d+\.\d+(?:\.\d+)?', first_line):
+            return (first_line, None)
+        return (None, first_line or "Sortie -ver invalide")
+
+    return _probe_cli_version(exe_path, ["-ver"], _parse, _EXIFTOOL_PROBE_CACHE)
 
 
 def _get_tools_dir(root_dir: Path | None = None) -> Path:
@@ -1765,6 +2132,10 @@ def _inspect_exiftool() -> dict:
         except Exception:
             py_ok = False
 
+    with _EXIFTOOL_TASK_LOCK:
+        ex_running = bool(_EXIFTOOL_TASK_STATE["running"])
+        ex_err = _EXIFTOOL_TASK_STATE["last_error"]
+        ex_logs = list(_EXIFTOOL_TASK_STATE["logs"][-20:])
     return {
         "installed": bool(exe_path and version),
         "binary_present": bool(exe_path),
@@ -1772,9 +2143,9 @@ def _inspect_exiftool() -> dict:
         "pyexiftool_installed": py_ok,
         "version": version,
         "path": str(exe_path) if exe_path else None,
-        "installing": bool(_EXIFTOOL_TASK_STATE["running"]),
-        "last_error": _EXIFTOOL_TASK_STATE["last_error"],
-        "logs": list(_EXIFTOOL_TASK_STATE["logs"][-20:]),
+        "installing": ex_running,
+        "last_error": ex_err,
+        "logs": ex_logs,
     }
 
 
@@ -1902,26 +2273,30 @@ def _download_exiftool_fallback(root_dir: Path, err_out: list[str] | None = None
 
 @router.get("/api/tools/exiftool/status")
 def api_exiftool_status(check_update: bool = False):
-    if _EXIFTOOL_TASK_STATE["running"]:
-        return {
-            "installed": False,
-            "binary_present": False,
-            "broken_reason": None,
-            "pyexiftool_installed": False,
-            "version": None,
-            "path": None,
-            "installing": True,
-            "last_error": _EXIFTOOL_TASK_STATE["last_error"],
-            "logs": list(_EXIFTOOL_TASK_STATE["logs"][-20:]),
-            "latest_version": None,
-            "update_available": False,
-            "update_checked": False,
-            "network_ok": None,
-        }
+    with _EXIFTOOL_TASK_LOCK:
+        if _EXIFTOOL_TASK_STATE["running"]:
+            return {
+                "installed": False,
+                "binary_present": False,
+                "broken_reason": None,
+                "pyexiftool_installed": False,
+                "version": None,
+                "path": None,
+                "installing": True,
+                "last_error": _EXIFTOOL_TASK_STATE["last_error"],
+                "logs": list(_EXIFTOOL_TASK_STATE["logs"][-20:]),
+                "latest_version": None,
+                "update_available": False,
+                "update_checked": False,
+                "network_ok": None,
+            }
     st = _inspect_exiftool()
-    latest = _fetch_exiftool_latest_version() if check_update else None
+    updates_on = is_online_updates_enabled()
+    offline = not updates_on
+    do_check = bool(check_update) and updates_on
+    latest = _fetch_exiftool_latest_version() if do_check else None
     upd_avail = bool(
-        check_update
+        do_check
         and st["installed"]
         and st["version"]
         and latest
@@ -1929,13 +2304,20 @@ def api_exiftool_status(check_update: bool = False):
     )
     st["latest_version"] = latest
     st["update_available"] = upd_avail
-    st["update_checked"] = bool(check_update)
-    st["network_ok"] = bool(latest) if check_update else None
+    st["update_checked"] = do_check
+    st["network_ok"] = False if (check_update and offline) else (bool(latest) if do_check else None)
+    st["online_updates_enabled"] = updates_on
+    st["offline_mode"] = offline
     return st
 
 
 @router.post("/api/tools/exiftool/install")
 def api_exiftool_install(force: bool = False):
+    if not is_online_updates_enabled():
+        raise HTTPException(
+            status_code=400,
+            detail="Téléchargements en ligne désactivés (100 % hors-ligne par défaut). Activez « Téléchargements & mises à jour » dans Paramètres > Options en ligne pour installer ou mettre à jour ExifTool.",
+        )
     with _EXIFTOOL_TASK_LOCK:
         if _EXIFTOOL_TASK_STATE["running"]:
             raise HTTPException(status_code=409, detail="Installation d'ExifTool déjà en cours.")
@@ -1948,11 +2330,15 @@ def api_exiftool_install(force: bool = False):
     root_dir = Path(__file__).resolve().parents[2]
     tools_dir = _get_tools_dir(root_dir)
 
+    def _append_ex_log(line: str):
+        with _EXIFTOOL_TASK_LOCK:
+            _EXIFTOOL_TASK_STATE["logs"].append(line)
+
     def _worker():
         try:
             st = _inspect_exiftool()
             if not st["pyexiftool_installed"] or force:
-                _EXIFTOOL_TASK_STATE["logs"].append("Installation / mise à jour de PyExifTool...")
+                _append_ex_log("Installation / mise à jour de PyExifTool...")
                 subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "PyExifTool>=0.5.6"], check=True)
 
             if not st["installed"] or force:
@@ -1986,12 +2372,12 @@ def api_exiftool_install(force: bool = False):
                 # 2. Téléchargement portable officiel depuis exiftool.org / SourceForge / OliverBetz (sans UAC)
                 dl_errs: list[str] = []
                 if not installed_ok and os.name == "nt":
-                    _EXIFTOOL_TASK_STATE["logs"].append("Téléchargement officiel depuis exiftool.org...")
+                    _append_ex_log("Téléchargement officiel depuis exiftool.org...")
                     installed_ok = _download_exiftool_fallback(root_dir, err_out=dl_errs, target_dir=tools_dir)
 
                 # 3. Repli WinGet silencieux (--force si une version cassée est déjà présente)
                 if not installed_ok and os.name == "nt" and shutil.which("winget"):
-                    _EXIFTOOL_TASK_STATE["logs"].append("Installation / réparation d'ExifTool via WinGet...")
+                    _append_ex_log("Installation / réparation d'ExifTool via WinGet...")
                     cmd = [
                         "winget", "upgrade" if force else "install", "-e", "--id", "OliverBetz.ExifTool",
                         "--force", "--silent", "--disable-interactivity",
@@ -2019,12 +2405,14 @@ def api_exiftool_install(force: bool = False):
             after = _inspect_exiftool()
             if not after["installed"]:
                 raise RuntimeError("ExifTool reste introuvable ou bloqué après l'installation.")
-            _EXIFTOOL_TASK_STATE["logs"].append(f"✓ ExifTool v{after['version']} prêt.")
+            _append_ex_log(f"✓ ExifTool v{after['version']} prêt.")
         except Exception as e:
-            _EXIFTOOL_TASK_STATE["last_error"] = str(e)
-            _EXIFTOOL_TASK_STATE["logs"].append(f"✗ Erreur : {e}")
+            with _EXIFTOOL_TASK_LOCK:
+                _EXIFTOOL_TASK_STATE["last_error"] = str(e)
+                _EXIFTOOL_TASK_STATE["logs"].append(f"✗ Erreur : {e}")
         finally:
-            _EXIFTOOL_TASK_STATE["running"] = False
+            with _EXIFTOOL_TASK_LOCK:
+                _EXIFTOOL_TASK_STATE["running"] = False
 
     threading.Thread(target=_worker, daemon=True).start()
     return {"status": "started"}
@@ -2040,45 +2428,17 @@ _FFMPEG_PROBE_CACHE: dict[tuple[str, int, int], tuple[str | None, str | None]] =
 
 
 def _probe_ffmpeg_version(exe_path: Path) -> tuple[str | None, str | None]:
-    try:
-        st = exe_path.stat()
-        cache_key = (os.path.normcase(str(exe_path)), st.st_mtime_ns, st.st_size)
-        cached = _FFMPEG_PROBE_CACHE.get(cache_key)
-        if cached is not None:
-            return cached
-    except Exception:
-        cache_key = None
-
-    try:
-        kwargs = {
-            "stderr": subprocess.STDOUT,
-            "stdin": subprocess.DEVNULL,
-            "text": True,
-            "timeout": 4,
-        }
-        if hasattr(subprocess, "CREATE_NO_WINDOW"):
-            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-        out = subprocess.check_output([str(exe_path), "-version"], **kwargs)
+    def _parse(out: str) -> tuple[str | None, str | None]:
         first_line = next((ln.strip() for ln in (out or "").splitlines() if ln.strip()), "")
         m = re.search(r'ffmpeg version\s+([^\s]+)', first_line, re.IGNORECASE)
         if m:
             raw_v = m.group(1)
             m_num = re.search(r'(\d+\.\d+(?:\.\d+)?)', raw_v)
             ver = m_num.group(1) if m_num else raw_v.split("-", 1)[0]
-            res = (ver, None)
-        else:
-            res = (None, first_line or "Sortie -version invalide")
-    except subprocess.CalledProcessError as e:
-        msg = (e.output or str(e) or "").strip().splitlines()[0] if (e.output or str(e)) else str(e)
-        res = (None, msg)
-    except Exception as e:
-        res = (None, str(e))
+            return (ver, None)
+        return (None, first_line or "Sortie -version invalide")
 
-    if cache_key is not None:
-        if len(_FFMPEG_PROBE_CACHE) > 32:
-            _FFMPEG_PROBE_CACHE.clear()
-        _FFMPEG_PROBE_CACHE[cache_key] = res
-    return res
+    return _probe_cli_version(exe_path, ["-version"], _parse, _FFMPEG_PROBE_CACHE)
 
 
 def _ffmpeg_candidate_paths() -> list[Path]:
@@ -2137,15 +2497,19 @@ def _find_ffmpeg_executable() -> tuple[Path | None, str | None, str | None]:
 
 def _inspect_ffmpeg() -> dict:
     exe_path, version, broken_reason = _find_ffmpeg_executable()
+    with _FFMPEG_TASK_LOCK:
+        ff_running = bool(_FFMPEG_TASK_STATE["running"])
+        ff_err = _FFMPEG_TASK_STATE["last_error"]
+        ff_logs = list(_FFMPEG_TASK_STATE["logs"][-20:])
     return {
         "installed": bool(exe_path and version),
         "binary_present": bool(exe_path),
         "broken_reason": broken_reason if (exe_path and not version) else None,
         "version": version,
         "path": str(exe_path) if exe_path else None,
-        "installing": bool(_FFMPEG_TASK_STATE["running"]),
-        "last_error": _FFMPEG_TASK_STATE["last_error"],
-        "logs": list(_FFMPEG_TASK_STATE["logs"][-20:]),
+        "installing": ff_running,
+        "last_error": ff_err,
+        "logs": ff_logs,
     }
 
 
@@ -2228,25 +2592,29 @@ def _download_ffmpeg_fallback(root_dir: Path, err_out: list[str] | None = None, 
 
 @router.get("/api/tools/ffmpeg/status")
 def api_ffmpeg_status(check_update: bool = False):
-    if _FFMPEG_TASK_STATE["running"]:
-        return {
-            "installed": False,
-            "binary_present": False,
-            "broken_reason": None,
-            "version": None,
-            "path": None,
-            "installing": True,
-            "last_error": _FFMPEG_TASK_STATE["last_error"],
-            "logs": list(_FFMPEG_TASK_STATE["logs"][-20:]),
-            "latest_version": None,
-            "update_available": False,
-            "update_checked": False,
-            "network_ok": None,
-        }
+    with _FFMPEG_TASK_LOCK:
+        if _FFMPEG_TASK_STATE["running"]:
+            return {
+                "installed": False,
+                "binary_present": False,
+                "broken_reason": None,
+                "version": None,
+                "path": None,
+                "installing": True,
+                "last_error": _FFMPEG_TASK_STATE["last_error"],
+                "logs": list(_FFMPEG_TASK_STATE["logs"][-20:]),
+                "latest_version": None,
+                "update_available": False,
+                "update_checked": False,
+                "network_ok": None,
+            }
     st = _inspect_ffmpeg()
-    latest = _fetch_ffmpeg_latest_version() if check_update else None
+    updates_on = is_online_updates_enabled()
+    offline = not updates_on
+    do_check = bool(check_update) and updates_on
+    latest = _fetch_ffmpeg_latest_version() if do_check else None
     upd_avail = bool(
-        check_update
+        do_check
         and st["installed"]
         and st["version"]
         and latest
@@ -2254,13 +2622,20 @@ def api_ffmpeg_status(check_update: bool = False):
     )
     st["latest_version"] = latest
     st["update_available"] = upd_avail
-    st["update_checked"] = bool(check_update)
-    st["network_ok"] = bool(latest) if check_update else None
+    st["update_checked"] = do_check
+    st["network_ok"] = False if (check_update and offline) else (bool(latest) if do_check else None)
+    st["online_updates_enabled"] = updates_on
+    st["offline_mode"] = offline
     return st
 
 
 @router.post("/api/tools/ffmpeg/install")
 def api_ffmpeg_install(force: bool = False):
+    if not is_online_updates_enabled():
+        raise HTTPException(
+            status_code=400,
+            detail="Téléchargements en ligne désactivés (100 % hors-ligne par défaut). Activez « Téléchargements & mises à jour » dans Paramètres > Options en ligne pour installer ou mettre à jour FFmpeg.",
+        )
     with _FFMPEG_TASK_LOCK:
         if _FFMPEG_TASK_STATE["running"]:
             raise HTTPException(status_code=409, detail="Installation de FFmpeg déjà en cours.")
@@ -2272,6 +2647,10 @@ def api_ffmpeg_install(force: bool = False):
 
     root_dir = Path(__file__).resolve().parents[2]
     tools_dir = _get_tools_dir(root_dir)
+
+    def _append_ff_log(line: str):
+        with _FFMPEG_TASK_LOCK:
+            _FFMPEG_TASK_STATE["logs"].append(line)
 
     def _worker():
         try:
@@ -2288,11 +2667,11 @@ def api_ffmpeg_install(force: bool = False):
                                 break
 
                 if not installed_ok and os.name == "nt":
-                    _FFMPEG_TASK_STATE["logs"].append("Téléchargement officiel depuis gyan.dev...")
+                    _append_ff_log("Téléchargement officiel depuis gyan.dev...")
                     installed_ok = _download_ffmpeg_fallback(root_dir, err_out=dl_errs, target_dir=tools_dir)
 
                 if not installed_ok and os.name == "nt" and shutil.which("winget"):
-                    _FFMPEG_TASK_STATE["logs"].append("Installation / réparation de FFmpeg via WinGet...")
+                    _append_ff_log("Installation / réparation de FFmpeg via WinGet...")
                     cmd = [
                         "winget", "upgrade" if force else "install", "-e", "--id", "Gyan.FFmpeg",
                         "--force", "--silent", "--disable-interactivity",
@@ -2317,12 +2696,56 @@ def api_ffmpeg_install(force: bool = False):
             after = _inspect_ffmpeg()
             if not after["installed"]:
                 raise RuntimeError("FFmpeg reste introuvable après l'installation.")
-            _FFMPEG_TASK_STATE["logs"].append(f"✓ FFmpeg v{after['version']} prêt.")
+            _append_ff_log(f"✓ FFmpeg v{after['version']} prêt.")
         except Exception as e:
-            _FFMPEG_TASK_STATE["last_error"] = str(e)
-            _FFMPEG_TASK_STATE["logs"].append(f"✗ Erreur : {e}")
+            with _FFMPEG_TASK_LOCK:
+                _FFMPEG_TASK_STATE["last_error"] = str(e)
+                _FFMPEG_TASK_STATE["logs"].append(f"✗ Erreur : {e}")
         finally:
-            _FFMPEG_TASK_STATE["running"] = False
+            with _FFMPEG_TASK_LOCK:
+                _FFMPEG_TASK_STATE["running"] = False
 
     threading.Thread(target=_worker, daemon=True).start()
     return {"status": "started"}
+
+
+# ==================== LEXIQUE DE TRADUCTION HORS-LIGNE (FR -> EN) ====================
+
+class LexiconEntryPayload(BaseModel):
+    fr: str
+    en: str
+
+
+class LexiconDeletePayload(BaseModel):
+    fr: str
+
+
+@router.get("/api/lexicon")
+def api_get_custom_lexicon():
+    builtin_entries = list_builtin_lexicon()
+    return {
+        "entries": list_custom_lexicon(),
+        "builtin_entries": builtin_entries,
+        "builtin_count": len(builtin_entries),
+    }
+
+
+@router.post("/api/lexicon")
+def api_upsert_custom_lexicon(payload: LexiconEntryPayload):
+    try:
+        entries = upsert_custom_lexicon_entry(payload.fr, payload.en)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"status": "ok", "entries": entries}
+
+
+@router.post("/api/lexicon/delete")
+def api_delete_custom_lexicon_post(payload: LexiconDeletePayload):
+    entries = delete_custom_lexicon_entry(payload.fr)
+    return {"status": "ok", "entries": entries}
+
+
+@router.delete("/api/lexicon")
+def api_delete_custom_lexicon(fr: str = ""):
+    entries = delete_custom_lexicon_entry(fr)
+    return {"status": "ok", "entries": entries}

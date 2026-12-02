@@ -1,18 +1,44 @@
 <header id="floating-topbar" class="absolute top-0 left-0 right-0 h-20 pl-7 pr-7 flex items-center justify-between gap-4 z-30 pointer-events-none">
-    <!-- Barre de recherche flottante + bouton Options au scroll à gauche -->
+    <!-- Barre de recherche flottante + pilule vue détaillée + bouton Options à gauche -->
     <div class="flex-1 flex items-center gap-2.5 min-w-0 pointer-events-auto">
-        <div class="w-full max-w-md relative flex items-center">
+        <div id="topbar-detail-pill" class="hidden items-center gap-2 min-w-0 ui-card rounded-full pl-1.5 pr-3.5 h-11 shadow-lg">
+            <button id="topbar-detail-back-btn" type="button" title="Retour" aria-label="Retour"
+                    class="ui-pill hover:bg-[var(--bg-hover)] w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <span id="topbar-detail-title" class="text-sm font-extrabold truncate leading-none"></span>
+            <span id="topbar-detail-count" class="count-pill ui-pill px-2.5 py-1 rounded-full text-[11px] font-extrabold shrink-0 opacity-85"></span>
+            <button id="topbar-album-more-btn" type="button" onclick="toggleAlbumMoreMenu(event)" title="Options et actions de l'album" aria-haspopup="true" aria-expanded="false"
+                    class="hidden ui-pill hover:bg-[var(--bg-hover)] w-7 h-7 rounded-full items-center justify-center shrink-0 transition cursor-pointer">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                    <circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/>
+                </svg>
+            </button>
+        </div>
+        <div id="topbar-options-group" class="hidden ui-card h-9 rounded-full p-0.5 items-center gap-0.5 shrink-0 shadow-lg">
+            <button id="topbar-sort-filter-btn" type="button" onclick="toggleActiveSortFilterBar()" title="Trier, grouper et filtrer"
+                    class="hidden relative w-8 h-8 rounded-full items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                    <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                </svg>
+                <span id="topbar-filter-count" class="hidden absolute -top-0.5 -right-0.5 plum-btn px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
+            </button>
+            <button id="topbar-options-btn" type="button" onclick="toggleActiveOptionsBar()" title="Afficher/Masquer les options"
+                    class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                    <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                    <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                </svg>
+            </button>
+        </div>
+        <div id="topbar-search-wrap" class="w-full max-w-md relative flex items-center transition-all duration-200">
             <svg class="w-4 h-4 absolute left-4 z-10 opacity-60 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                 <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/>
             </svg>
             <input id="global-search-input" type="text" placeholder="Rechercher..."
                    onkeydown="if(event.key==='Enter') runGlobalSearch()"
-                   class="ui-card w-full rounded-full pl-11 pr-4 py-2.5 text-sm outline-none shadow-lg focus:ring-2 focus:ring-current/25"/>
+                   class="ui-card w-full h-11 rounded-full pl-11 pr-4 text-sm outline-none shadow-lg focus:ring-2 focus:ring-current/25"/>
         </div>
-        <button id="topbar-options-btn" type="button" onclick="toggleActiveOptionsBar()" title="Afficher/Masquer les options"
-                class="hidden ui-card w-10 h-10 rounded-full items-center justify-center hover:opacity-85 transition select-none shrink-0 cursor-pointer shadow-lg">
-            <svg class="w-4 h-4 opacity-85" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
     </div>
 
     <div class="relative flex items-center gap-3 pointer-events-auto">
@@ -113,7 +139,7 @@
                         <div class="flex items-center justify-between gap-2">
                             <div class="flex items-center gap-2 min-w-0">
                                 <span id="pop-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0 animate-pulse"></span>
-                                <div id="pop-step-title" class="text-xs font-extrabold truncate">Analyse en cours...</div>
+                                <div id="pop-step-title" class="text-xs font-extrabold truncate">Analyse</div>
                             </div>
                             <div class="flex items-center gap-1.5 shrink-0">
                                 <span id="pop-percent-text" class="text-[11px] font-extrabold tabular-nums opacity-85">0 %</span>
@@ -138,9 +164,10 @@
                                     </svg>
                                 </button>
                             </div>
+                            <div id="pop-current-item" class="hidden text-[10px] font-semibold opacity-70 truncate px-1"></div>
                             <div class="grid grid-cols-2 gap-1.5 text-center text-[10px] font-bold leading-tight">
                                 <div class="ui-pill rounded-xl py-1.5 px-2 truncate" id="pop-eta-pill">Temps restant<br>--:--</div>
-                                <div class="ui-pill rounded-xl py-1.5 px-2 truncate" id="pop-speed-pill">Vitesse<br>-- Mo/s</div>
+                                <div class="ui-pill rounded-xl py-1.5 px-2 truncate" id="pop-speed-pill">Vitesse<br>--</div>
                             </div>
                         </div>
 

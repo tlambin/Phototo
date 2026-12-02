@@ -5,12 +5,16 @@ from pathlib import Path
 import blake3
 from PIL import Image
 import imagehash
-from media_frames import IMAGE_EXTS, probe_media_dimensions
+from media_frames import IMAGE_EXTS, probe_media_dimensions, open_image_any
 
 DB_PATH = Path("progression_takeout.db")
 DEST_DIR = Path("Photos_Propres")
-QUARANTINE_DIR = DEST_DIR / "Doublons_Quarantaine"
-MAX_WORKERS = min(8, os.cpu_count() or 4)
+QUARANTINE_DIR = DEST_DIR / "quarantaine" / "doublons"
+try:
+    from settings_manager import get_adaptive_tuning as _get_adaptive_tuning
+    MAX_WORKERS = int(_get_adaptive_tuning().get("hash_workers", 8))
+except Exception:
+    MAX_WORKERS = min(8, os.cpu_count() or 4)
 
 
 def upgrade_db(conn: sqlite3.Connection):
@@ -34,29 +38,47 @@ def upgrade_db(conn: sqlite3.Connection):
     conn.commit()
 
 
+def _win_long_path(p: Path | str) -> str:
+    s = os.path.abspath(str(p))
+    if os.name == "nt" and len(s) >= 240 and not s.startswith("\\\\?\\"):
+        if s.startswith("\\\\"):
+            return "\\\\?\\UNC\\" + s.lstrip("\\")
+        return "\\\\?\\" + s
+    return s
+
+
 def compute_file_signatures(task: tuple) -> tuple:
     src_path, dest_path_str, compute_phash = task
     p = Path(dest_path_str)
-    if not p.exists():
+    lp = _win_long_path(p)
+    if not os.path.exists(lp):
         return (src_path, 0, None, None, 0, 0)
     try:
-        fsize = p.stat().st_size
+        fsize = os.stat(lp).st_size
         hasher = blake3.blake3()
-        with open(p, "rb") as f:
+        with open(lp, "rb") as f:
             while chunk := f.read(1048576):
                 hasher.update(chunk)
         b3_hex = hasher.hexdigest()
 
         ph_str = None
-        w, h = probe_media_dimensions(p)
-        if compute_phash and p.suffix.lower() in IMAGE_EXTS:
+        w, h = (0, 0)
+        if p.suffix.lower() in IMAGE_EXTS:
             try:
-                with Image.open(p) as im:
-                    if not w or not h:
-                        w, h = im.size
-                    ph_str = str(imagehash.phash(im))
+                with open_image_any(lp) as im:
+                    w, h = im.size
+                    try:
+                        if im.getexif().get(274) in (5, 6, 7, 8):
+                            w, h = h, w
+                    except Exception:
+                        pass
+                    if compute_phash:
+                        hash_im = im.convert("RGBA") if (im.mode == "P" and "transparency" in im.info) else im
+                        ph_str = str(imagehash.phash(hash_im))
             except Exception:
                 pass
+        if not w or not h:
+            w, h = probe_media_dimensions(p)
         return (src_path, fsize, b3_hex, ph_str, w, h)
     except Exception:
         return (src_path, 0, None, None, 0, 0)
@@ -79,13 +101,27 @@ def choose_winner(group: list[dict], dup_type: str) -> tuple[dict, list[dict]]:
     return winner, losers
 
 
-def merge_metadata_and_clean(conn: sqlite3.Connection, winner: dict, losers: list[dict]):
-    QUARANTINE_DIR.mkdir(parents=True, exist_ok=True)
+def merge_metadata_and_clean(
+    conn: sqlite3.Connection,
+    winner: dict,
+    losers: list[dict],
+    quarantine_dir: Path | None = None,
+):
+    q_dir = quarantine_dir or QUARANTINE_DIR
+    q_dir.mkdir(parents=True, exist_ok=True)
     cur = conn.cursor()
 
     merged_fav = winner.get("is_favorite") or 0
     albums = {a.strip() for a in (winner.get("album_name") or "").split(",") if a.strip()}
-    win_path = Path(winner["dest_path"])
+    win_raw = winner.get("dest_path") or ""
+    if not win_raw:
+        r_w = cur.execute("SELECT dest_path FROM processed_files WHERE source_path = ?", (winner["source_path"],)).fetchone()
+        win_raw = (r_w["dest_path"] if isinstance(r_w, sqlite3.Row) else r_w[0]) if r_w else ""
+    win_path = Path(win_raw) if win_raw else None
+    try:
+        win_resolved = win_path.resolve() if win_path else None
+    except OSError:
+        win_resolved = win_path
 
     for l in losers:
         if l.get("is_favorite"):
@@ -94,20 +130,40 @@ def merge_metadata_and_clean(conn: sqlite3.Connection, winner: dict, losers: lis
             if a.strip():
                 albums.add(a.strip())
 
-        l_path = Path(l["dest_path"])
-        q_target = QUARANTINE_DIR / l_path.name
-        c = 1
-        while q_target.exists():
-            q_target = QUARANTINE_DIR / f"{l_path.stem}_{c}{l_path.suffix}"
-            c += 1
-        if l_path.exists() and l_path != win_path:
-            shutil.move(l_path, q_target)
+        l_raw = l.get("dest_path") or ""
+        new_dest_str = l_raw
+        l_path = Path(l_raw) if l_raw else None
+        lp_l = _win_long_path(l_path) if l_path else ""
+        moved = False
+        if l_path and os.path.exists(lp_l):
+            try:
+                l_resolved = l_path.resolve()
+            except OSError:
+                l_resolved = l_path
+            if win_resolved is None or l_resolved != win_resolved:
+                os.makedirs(_win_long_path(q_dir), exist_ok=True)
+                q_target = q_dir / l_path.name
+                c = 1
+                while os.path.exists(_win_long_path(q_target)):
+                    q_target = q_dir / f"{l_path.stem}_{c}{l_path.suffix}"
+                    c += 1
+                try:
+                    shutil.move(lp_l, _win_long_path(q_target))
+                    new_dest_str = str(q_target)
+                    moved = True
+                except Exception:
+                    pass
 
         cur.execute("""
             UPDATE processed_files
             SET is_duplicate = 1, duplicate_of = ?, master_path = ?, dup_type = ?, dest_path = ?
             WHERE source_path = ?
-        """, (winner["source_path"], str(win_path), l.get("dup_type", "BLAKE3"), str(q_target), l["source_path"]))
+        """, (winner["source_path"], win_raw or None, l.get("dup_type", "BLAKE3"), new_dest_str or None, l["source_path"]))
+        if moved and l_raw and new_dest_str:
+            try:
+                cur.execute("UPDATE faces SET dest_path = ? WHERE dest_path = ?", (new_dest_str, l_raw))
+            except Exception:
+                pass
 
     final_albums = ", ".join(sorted(albums)) if albums else None
     cur.execute("""
@@ -125,6 +181,10 @@ def find_exact_duplicate_groups(conn: sqlite3.Connection, limit_groups: int = 20
     cur = conn.cursor()
     groups: list[dict] = []
     seen_sources: set[str] = set()
+    pf_cols = ", ".join(
+        r[1] for r in cur.execute("PRAGMA table_info(processed_files)").fetchall()
+        if r[1] != "clip_embedding"
+    ) or "*"
 
     cur.execute("""
         SELECT blake3_hash FROM processed_files
@@ -132,9 +192,21 @@ def find_exact_duplicate_groups(conn: sqlite3.Connection, limit_groups: int = 20
         GROUP BY blake3_hash HAVING COUNT(*) > 1
         LIMIT ?
     """, (limit_groups,))
-    for (b3_hash,) in cur.fetchall():
-        cur.execute("SELECT * FROM processed_files WHERE blake3_hash = ? AND is_trashed = 0", (b3_hash,))
-        raw_rows = [_strip_blob_fields(r) for r in cur.fetchall()]
+    hashes = [r[0] for r in cur.fetchall()]
+    rows_by_hash: dict[str, list[dict]] = {}
+    for i in range(0, len(hashes), 400):
+        chunk = hashes[i : i + 400]
+        ph = ",".join("?" for _ in chunk)
+        cur.execute(
+            f"SELECT {pf_cols} FROM processed_files WHERE is_trashed = 0 AND blake3_hash IN ({ph})",
+            tuple(chunk),
+        )
+        for r in cur.fetchall():
+            d = _strip_blob_fields(r)
+            rows_by_hash.setdefault(d.get("blake3_hash") or "", []).append(d)
+
+    for b3_hash in hashes:
+        raw_rows = rows_by_hash.get(b3_hash, [])
         if len(raw_rows) < 2:
             continue
         non_dups = [r for r in raw_rows if not r.get("is_duplicate")]
@@ -167,13 +239,13 @@ def find_exact_duplicate_groups(conn: sqlite3.Connection, limit_groups: int = 20
                 break
             ref = m["master_ref"]
             if m["ref_kind"] == "source":
-                cur.execute("SELECT * FROM processed_files WHERE source_path = ? AND is_trashed = 0", (ref,))
+                cur.execute(f"SELECT {pf_cols} FROM processed_files WHERE source_path = ? AND is_trashed = 0", (ref,))
                 m_row = cur.fetchone()
-                cur.execute("SELECT * FROM processed_files WHERE is_duplicate = 1 AND is_trashed = 0 AND duplicate_of = ?", (ref,))
+                cur.execute(f"SELECT {pf_cols} FROM processed_files WHERE is_duplicate = 1 AND is_trashed = 0 AND duplicate_of = ?", (ref,))
             else:
-                cur.execute("SELECT * FROM processed_files WHERE dest_path = ? AND is_trashed = 0", (ref,))
+                cur.execute(f"SELECT {pf_cols} FROM processed_files WHERE dest_path = ? AND is_trashed = 0", (ref,))
                 m_row = cur.fetchone()
-                cur.execute("SELECT * FROM processed_files WHERE is_duplicate = 1 AND is_trashed = 0 AND master_path = ?", (ref,))
+                cur.execute(f"SELECT {pf_cols} FROM processed_files WHERE is_duplicate = 1 AND is_trashed = 0 AND master_path = ?", (ref,))
             d_rows = cur.fetchall()
             if m_row and d_rows:
                 clean_m = _strip_blob_fields(m_row)

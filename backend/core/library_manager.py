@@ -1,15 +1,21 @@
+import copy
+import os
 import sys
 import json
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from datetime import datetime
-from settings_manager import load_settings
+from settings_manager import load_settings, _atomic_write_json
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 CONFIG_DIR = ROOT_DIR / "config"
 CONFIG_FILE = CONFIG_DIR / "libraries_config.json"
 LEGACY_CONFIG_FILE = ROOT_DIR / "libraries_config.json"
+_LIBRARIES_LOCK = threading.RLock()
+_LIBRARIES_CACHE: tuple[tuple[str, int, int], dict] | None = None
+_ALLOWED_DIALOG_MODES = {"folder", "zips", "audio", "images", "videos", "media", "create_folder"}
 
 
 def _ensure_config_file() -> Path:
@@ -37,53 +43,59 @@ def _ensure_config_file() -> Path:
 
 
 def open_native_dialog(mode: str = "folder") -> list[str]:
-    script = f"""
+    safe_mode = mode if mode in _ALLOWED_DIALOG_MODES else "folder"
+    script = """
+import sys
 import tkinter as tk
 from tkinter import filedialog
 from pathlib import Path
 import json
+mode = sys.argv[1] if len(sys.argv) > 1 else "folder"
 root = tk.Tk()
 root.withdraw()
 root.attributes('-topmost', True)
-if "{mode}" == "zips":
+if mode == "zips":
     res = filedialog.askopenfilenames(
         title="Sélectionnez vos archives Google Takeout (.zip)",
         filetypes=[("Archives ZIP", "*.zip"), ("Tous les fichiers", "*.*")]
     )
     print(json.dumps(list(res)))
-elif "{mode}" == "audio":
+elif mode == "audio":
     res = filedialog.askopenfilename(
         title="Choisir un fichier audio",
         filetypes=[("Fichiers Audio", "*.mp3 *.wav *.m4a *.aac *.flac *.ogg"), ("Tous", "*.*")]
     )
     print(json.dumps([res] if res else []))
-elif "{mode}" == "images":
+elif mode == "images":
     res = filedialog.askopenfilenames(
         title="Ajouter une ou plusieurs images",
         filetypes=[("Images", "*.jpg *.jpeg *.png *.webp *.bmp *.gif"), ("Tous", "*.*")]
     )
     print(json.dumps(list(res)))
-elif "{mode}" == "videos":
+elif mode == "videos":
     res = filedialog.askopenfilenames(
         title="Ajouter des clips vidéo",
         filetypes=[("Vidéos", "*.mp4 *.mov *.mkv *.avi *.webm *.m4v"), ("Tous", "*.*")]
     )
     print(json.dumps(list(res)))
-elif "{mode}" == "media":
+elif mode == "media":
     res = filedialog.askopenfilenames(
         title="Ajouter des fichiers média",
         filetypes=[("Médias", "*.jpg *.jpeg *.png *.webp *.gif *.mp4 *.mov *.mkv *.avi *.webm *.mp3 *.wav *.m4a *.aac"), ("Tous", "*.*")]
     )
     print(json.dumps(list(res)))
-elif "{mode}" == "create_folder":
+elif mode == "create_folder":
     res = filedialog.asksaveasfilename(
         title="Choisissez l'emplacement et tapez le nom du nouveau dossier",
         initialfile="Nouvelle_Bibliotheque"
     )
     if res:
         p = Path(res)
-        p.mkdir(parents=True, exist_ok=True)
-        print(json.dumps([str(p)]))
+        if not p.is_file():
+            p.mkdir(parents=True, exist_ok=True)
+            print(json.dumps([str(p)]))
+        else:
+            print(json.dumps([]))
     else:
         print(json.dumps([]))
 else:
@@ -97,27 +109,47 @@ else:
 root.destroy()
 """
     try:
-        out = subprocess.check_output([sys.executable, "-c", script], text=True)
+        out = subprocess.check_output([sys.executable, "-c", script, safe_mode], text=True, timeout=180)
         return json.loads(out.strip())
     except Exception:
         return []
 
 
 def load_libraries() -> dict:
-    cfg_path = _ensure_config_file()
-    if cfg_path.exists():
-        try:
-            with open(cfg_path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
+    global _LIBRARIES_CACHE
+    with _LIBRARIES_LOCK:
+        cfg_path = _ensure_config_file()
+        if cfg_path.exists():
+            try:
+                st = cfg_path.stat()
+                sig = (os.path.normcase(os.path.abspath(str(cfg_path))), int(st.st_mtime_ns), int(st.st_size))
+                if _LIBRARIES_CACHE is not None and _LIBRARIES_CACHE[0] == sig:
+                    return copy.deepcopy(_LIBRARIES_CACHE[1])
+                with open(cfg_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    data.setdefault("active_library", None)
+                    if not isinstance(data.get("libraries"), dict):
+                        data["libraries"] = {}
+                    _LIBRARIES_CACHE = (sig, copy.deepcopy(data))
+                    return data
+            except Exception:
+                _LIBRARIES_CACHE = None
+                try:
+                    bak = cfg_path.with_name(f"{cfg_path.name}.corrupt.bak")
+                    if cfg_path.stat().st_size > 0 and not bak.exists():
+                        shutil.copy2(str(cfg_path), str(bak))
+                except OSError:
+                    pass
     return {"active_library": None, "libraries": {}}
 
 
 def save_libraries(data: dict):
-    cfg_path = _ensure_config_file()
-    with open(cfg_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4, ensure_ascii=False)
+    global _LIBRARIES_CACHE
+    with _LIBRARIES_LOCK:
+        cfg_path = _ensure_config_file()
+        _atomic_write_json(cfg_path, data)
+        _LIBRARIES_CACHE = None
 
 
 TECH_DIR_NAME = "Phototo"
@@ -143,17 +175,38 @@ def resolve_takeout_architecture_flags(options: dict) -> tuple[bool, bool]:
     )
 
 
+def resolve_takeout_album_copy_mode(options: dict) -> str:
+    mode = str(options.get("takeout_album_copy_mode") or "").strip().upper()
+    if mode in ("ALBUMS_ONLY", "YEAR_ONLY", "BOTH"):
+        return mode
+    return "ALBUMS_ONLY"
+
+
 def register_library(name: str, source_type: str, source_paths: list[str], dest_dir: str, options: dict) -> dict:
     cfg = load_libraries()
     dest_path = Path(dest_dir)
     dest_path.mkdir(parents=True, exist_ok=True)
     tech_dir = get_library_tech_dir(dest_path)
     tech_dir.mkdir(parents=True, exist_ok=True)
+    data_dir = get_library_tech_dir(dest_path, "data")
+    data_dir.mkdir(parents=True, exist_ok=True)
 
     safe_slug = "".join(c if c.isalnum() else "_" for c in name.lower()).strip("_") or "default"
-    db_path = str(tech_dir / f"library_{safe_slug}.db")
+    existing_libs = cfg.get("libraries") or {}
+    existing_dbs = {
+        os.path.normcase(os.path.abspath(str(v.get("db_path", ""))))
+        for k, v in existing_libs.items()
+        if k != name and v.get("db_path")
+    }
+    cand_slug = safe_slug
+    suffix_idx = 2
+    while os.path.normcase(os.path.abspath(str(data_dir / f"library_{cand_slug}.db"))) in existing_dbs:
+        cand_slug = f"{safe_slug}_{suffix_idx}"
+        suffix_idx += 1
+    db_path = str(data_dir / f"library_{cand_slug}.db")
     is_takeout = source_type in ("TAKEOUT_FOLDER", "TAKEOUT_ZIPS")
     keep_struct, wrap_google = resolve_takeout_architecture_flags(options)
+    album_copy_mode = resolve_takeout_album_copy_mode(options)
 
     lib_entry = {
         "name": name,
@@ -168,6 +221,7 @@ def register_library(name: str, source_type: str, source_paths: list[str], dest_
             "delete_zips_progressively": options.get("delete_zips_progressively", False) if source_type == "TAKEOUT_ZIPS" else False,
             "takeout_keep_structure": keep_struct if is_takeout else True,
             "takeout_wrap_google_album": wrap_google if is_takeout else False,
+            "takeout_album_copy_mode": album_copy_mode if is_takeout else "ALBUMS_ONLY",
             "organize_by_year_month": options.get("organize_by_year_month", True),
             "run_deduplication": options.get("run_deduplication", True),
             "run_faces_ai": options.get("run_faces_ai", True),
@@ -198,9 +252,9 @@ def get_takeout_buffer_dir(default_dest_dir: Path) -> Path:
     settings = load_settings()
     custom_dir = settings.get("takeout_extract_dir", "").strip()
     buffer_path = (
-        (Path(custom_dir) / "_Temp_Takeout_Buffer")
+        (Path(custom_dir) / "temp" / "takeout")
         if custom_dir
-        else get_library_tech_dir(default_dest_dir, "_Temp_Takeout_Buffer")
+        else get_library_tech_dir(default_dest_dir, "data/temp/takeout")
     )
     buffer_path.mkdir(parents=True, exist_ok=True)
     return buffer_path

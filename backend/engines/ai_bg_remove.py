@@ -51,6 +51,14 @@ def get_ai_bg_remove_status() -> dict:
 
 def _download_bg_worker():
     try:
+        try:
+            from settings_manager import is_online_updates_enabled
+            if not is_online_updates_enabled():
+                raise RuntimeError("Téléchargements en ligne désactivés (activez-les dans Paramètres).")
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
         BG_DIR.mkdir(parents=True, exist_ok=True)
         downloaded = False
         try:
@@ -80,6 +88,12 @@ def _download_bg_worker():
 
 
 def start_bg_remove_install() -> dict:
+    try:
+        from settings_manager import is_online_updates_enabled
+        if not is_online_updates_enabled():
+            return {"status": "offline_blocked", "error": "Téléchargements en ligne désactivés (activez-les dans Paramètres).", **get_ai_bg_remove_status()}
+    except Exception:
+        pass
     st = get_ai_bg_remove_status()
     if st["installed"]:
         return {"status": "already_installed", **st}
@@ -106,7 +120,10 @@ def _get_bg_session():
         providers = _get_ort_providers()
         opts = ort.SessionOptions()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        _BG_SESSION = ort.InferenceSession(str(BG_MODEL_PATH), sess_options=opts, providers=providers)
+        try:
+            _BG_SESSION = ort.InferenceSession(str(BG_MODEL_PATH), sess_options=opts, providers=providers)
+        except Exception:
+            _BG_SESSION = ort.InferenceSession(str(BG_MODEL_PATH), sess_options=opts, providers=["CPUExecutionProvider"])
         return _BG_SESSION
 
 

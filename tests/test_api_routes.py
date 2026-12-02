@@ -1,8 +1,10 @@
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+from fastapi import HTTPException
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 for sub in ("backend/core", "backend/engines", "backend/routers"):
@@ -11,11 +13,44 @@ for sub in ("backend/core", "backend/engines", "backend/routers"):
         sys.path.insert(0, p)
 
 import main
+import api_routes
 import database
+import settings_manager
+import library_manager
+import offline_geo
+import prompt_translator
 import system_router
 import gallery_router
 import search_map_router
+import faces_router
+import libraries_router
+import metadata_studio_router
+from backend.routers import metadata_studio_router as pkg_metadata_studio_router
 import deduplicateur as dedup
+
+
+def _read_js_bundle(*names: str) -> str:
+    js_dir = ROOT_DIR / "frontend" / "static" / "js"
+    return "\n".join(
+        (js_dir / name).read_text(encoding="utf-8")
+        for name in names
+    )
+
+
+def _read_gallery_js_bundle() -> str:
+    return _read_js_bundle("gallery.js", "gallery_albums.js", "gallery_trash_stats.js", "gallery_lightbox.js")
+
+
+def _read_app_js_bundle() -> str:
+    return _read_js_bundle("app.js", "app_suggestions.js")
+
+
+def _read_ai_views_js_bundle() -> str:
+    return _read_js_bundle("ai_views.js", "ai_compare.js")
+
+
+def _read_studio_js_bundle() -> str:
+    return _read_js_bundle("studio_exif.js", "studio_layers_video.js")
 
 
 class TestApiRoutes(unittest.TestCase):
@@ -25,6 +60,8 @@ class TestApiRoutes(unittest.TestCase):
         self.db_path = self.tmp_path / "test_lib.db"
         self.dest_dir = self.tmp_path / "dest"
         self.dest_dir.mkdir(parents=True, exist_ok=True)
+        self.cfg_dir = self.tmp_path / "_test_cfg"
+        self.cfg_dir.mkdir(parents=True, exist_ok=True)
         database._INITIALIZED_DBS.clear()
 
         def _fake_active():
@@ -35,6 +72,20 @@ class TestApiRoutes(unittest.TestCase):
             patch.object(system_router, "get_active_db_and_dest", side_effect=_fake_active),
             patch.object(gallery_router, "get_active_db_and_dest", side_effect=_fake_active),
             patch.object(search_map_router, "get_active_db_and_dest", side_effect=_fake_active),
+            patch.object(faces_router, "get_active_db_and_dest", side_effect=_fake_active),
+            patch.object(libraries_router, "get_active_db_and_dest", side_effect=_fake_active),
+            patch.object(metadata_studio_router, "get_active_db_and_dest", side_effect=_fake_active),
+            patch.object(pkg_metadata_studio_router, "get_active_db_and_dest", side_effect=_fake_active),
+            patch.object(metadata_studio_router, "LAYER_TEMPLATES_FILE", self.cfg_dir / "studio_layer_templates.json"),
+            patch.object(pkg_metadata_studio_router, "LAYER_TEMPLATES_FILE", self.cfg_dir / "studio_layer_templates.json"),
+            patch.object(settings_manager, "CONFIG_DIR", self.cfg_dir),
+            patch.object(settings_manager, "SETTINGS_FILE", self.cfg_dir / "app_settings.json"),
+            patch.object(settings_manager, "LEGACY_SETTINGS_FILE", self.tmp_path / "legacy_app_settings.json"),
+            patch.object(library_manager, "CONFIG_DIR", self.cfg_dir),
+            patch.object(library_manager, "CONFIG_FILE", self.cfg_dir / "libraries_config.json"),
+            patch.object(library_manager, "LEGACY_CONFIG_FILE", self.tmp_path / "legacy_libraries_config.json"),
+            patch.object(offline_geo, "MAP_TILES_CACHE_DIR", self.tmp_path / "map_tiles_cache"),
+            patch.object(prompt_translator, "CUSTOM_LEXICON_FILE", self.cfg_dir / "custom_lexicon.json"),
         ]
         for pt in self.patchers:
             pt.start()
@@ -52,13 +103,13 @@ class TestApiRoutes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             vid_path = Path(td) / "clip.mp4"
             vid_path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
-            with patch("backend.routers.system_router.resolve_actual_path", return_value=vid_path):
+            with patch.object(system_router, "resolve_actual_path", return_value=vid_path):
                 with patch("os.startfile", create=True) as mocked_start:
                     res = client.post("/api/media/open-external", json={"path": str(vid_path)})
                     self.assertEqual(res.status_code, 200)
                     self.assertEqual(res.json()["status"], "ok")
                     mocked_start.assert_called_once_with(str(vid_path))
-            with patch("backend.routers.system_router.resolve_actual_path", return_value=None):
+            with patch.object(system_router, "resolve_actual_path", return_value=None):
                 res_missing = client.post("/api/media/open-external", json={"path": "missing.mp4"})
                 self.assertEqual(res_missing.status_code, 404)
 
@@ -79,11 +130,17 @@ class TestApiRoutes(unittest.TestCase):
             self.assertIn(mid, html)
         for js in (
             "/static/js/app.js",
+            "/static/js/app_suggestions.js",
             "/static/js/libraries.js",
             "/static/js/import_wizard.js",
             "/static/js/gallery.js",
+            "/static/js/gallery_albums.js",
+            "/static/js/gallery_trash_stats.js",
+            "/static/js/gallery_lightbox.js",
             "/static/js/ai_views.js",
+            "/static/js/ai_compare.js",
             "/static/js/studio_exif.js",
+            "/static/js/studio_layers_video.js",
         ):
             self.assertIn(js, html)
         for legacy_col in ("#593E5A", "#8B6B8E", "#A385A6"):
@@ -104,7 +161,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertIn('id="world-map-card" class="hidden ui-card', html)
         self.assertIn('id="map-collapse-btn"', html)
         self.assertIn('onclick="toggleWorldMapExpanded(false)"', html)
-        ai_views_js = (ROOT_DIR / "frontend" / "static" / "js" / "ai_views.js").read_text(encoding="utf-8")
+        ai_views_js = _read_ai_views_js_bundle()
         for tok in (
             "let _worldMapExpanded = false;",
             "function toggleWorldMapExpanded(",
@@ -185,10 +242,10 @@ class TestApiRoutes(unittest.TestCase):
         # Les 4 boutons (Photos, Vidéos, Images animées, Formats) sont bien sur la page Statistiques et plus dans Catégories
         self.assertLess(html.index('id="tab-types"'), html.index('id="tab-stats"'))
         self.assertLess(html.index('id="tab-stats"'), html.index('id="types-cards-grid"'))
-        app_js = (ROOT_DIR / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
-        gallery_js = (ROOT_DIR / "frontend" / "static" / "js" / "gallery.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle()
+        gallery_js = _read_gallery_js_bundle()
         groups_js = (ROOT_DIR / "frontend" / "static" / "js" / "groups.js").read_text(encoding="utf-8")
-        studio_js = (ROOT_DIR / "frontend" / "static" / "js" / "studio_exif.js").read_text(encoding="utf-8")
+        studio_js = _read_studio_js_bundle()
         for fn in (
             "function selectStudioSidebarTab(", "function setStudioCropAspect(",
             "function applyStudioFilterPreset(", "function setStudioTrimInAtPlayhead(",
@@ -675,9 +732,13 @@ class TestApiRoutes(unittest.TestCase):
         self.assertEqual({it["source_path"] for it in anim_items["items"]}, {"sp2", "sp3", "sp4", "sp5", "sp6"})
 
         cats = gallery_router.api_categories_list()["categories"]
-        self.assertEqual(cats, [])
+        parents = [c for c in cats if c.get("parent_id") is None]
+        self.assertGreaterEqual(len(parents), 10)
+        parent_names = {c["name"] for c in parents}
+        for req_parent in ("Personnes & Portraits", "Animaux", "Nature & Paysages", "Documents & Textes", "Objets & Shopping"):
+            self.assertIn(req_parent, parent_names)
 
-        created = gallery_router.api_categories_create(gallery_router.SmartCategoryCreatePayload(name="Chats", prompt="chat"))
+        created = gallery_router.api_categories_create(gallery_router.SmartCategoryCreatePayload(name="Astronomie", prompt="étoile galaxie"))
         cid = created["category_id"]
         gallery_router.api_categories_assign(gallery_router.SmartCategoryAssignPayload(category_id=cid, source_paths=["sp1"], action="ADD"))
         items = gallery_router.api_categories_items(cid)
@@ -696,7 +757,7 @@ class TestApiRoutes(unittest.TestCase):
 
         conn = database.get_db()
         dedup.upgrade_db(conn)
-        dedup.QUARANTINE_DIR = self.dest_dir / "Doublons_Quarantaine"
+        dedup.QUARANTINE_DIR = self.dest_dir / "quarantaine" / "doublons"
 
         conn.execute(
             "INSERT INTO processed_files (source_path, dest_path, original_dest_path, status, blake3_hash) VALUES (?, ?, ?, 'ok', 'b3')",
@@ -733,14 +794,14 @@ class TestApiRoutes(unittest.TestCase):
             'id="dups-sticky-header"', 'id="dups-options-btn"', 'id="dups-options-drawer"',
             'id="dups-page-settings-btn"', 'id="dups-sort-by"', 'id="dups-sort-dir-btn"',
             'id="dups-filter-by"', 'id="dups-layout-btn-GRID"', 'id="dups-layout-btn-MASONRY"',
-            'id="dups-size-btn-SM"', 'id="dups-auto-btn"', 'id="dups-auto-panel"',
+            'id="dups-size-slider"', 'id="dups-auto-btn"', 'id="dups-auto-panel"',
             'id="dups-auto-priority"', 'id="dups-add-priority-btn"', 'id="dups-extra-priorities"',
             'id="dups-auto-chk-exact-only"', 'id="dups-auto-chk-albums"', 'id="dups-auto-chk-trash"',
             'id="dups-progress-card"',
             'id="similar-sticky-header"', 'id="similar-options-btn"', 'id="similar-options-drawer"',
             'id="similar-page-settings-btn"', 'id="similar-sort-by"', 'id="similar-sort-dir-btn"',
             'id="similar-filter-by"', 'id="similar-layout-btn-GRID"', 'id="similar-layout-btn-MASONRY"',
-            'id="similar-size-btn-SM"', 'id="similar-auto-btn"', 'id="similar-auto-panel"',
+            'id="similar-size-slider"', 'id="similar-auto-btn"', 'id="similar-auto-panel"',
             'id="similar-auto-priority"', 'id="similar-add-priority-btn"', 'id="similar-extra-priorities"',
             'id="similar-auto-chk-exact-only"', 'id="similar-auto-chk-albums"', 'id="similar-auto-chk-trash"',
             'id="similar-progress-card"', 'id="dups-summary-bar"', 'id="similar-summary-bar"',
@@ -749,9 +810,9 @@ class TestApiRoutes(unittest.TestCase):
         ):
             self.assertIn(tok, html)
 
-        ai_js = (ROOT_DIR / "frontend" / "static" / "js" / "ai_views.js").read_text(encoding="utf-8")
-        app_js = (ROOT_DIR / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
-        gallery_js = (ROOT_DIR / "frontend" / "static" / "js" / "gallery.js").read_text(encoding="utf-8")
+        ai_js = _read_ai_views_js_bundle()
+        app_js = _read_app_js_bundle()
+        gallery_js = _read_gallery_js_bundle()
         groups_js = (ROOT_DIR / "frontend" / "static" / "js" / "groups.js").read_text(encoding="utf-8")
         for fn in (
             "function setComparisonLayout(", "function setComparisonSize(",
@@ -1031,13 +1092,20 @@ class TestApiRoutes(unittest.TestCase):
 
         html = main.templates.get_template("index.html").render()
         self.assertIn('id="app-toast"', html)
-        app_js = (ROOT_DIR / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle()
         self.assertIn("function showAppToast(", app_js)
 
     def test_trash_and_restore(self):
+        import media_thumbnails
+        from library_manager import get_library_tech_dir
+
         img = self.dest_dir / "2024" / "photo.jpg"
         img.parent.mkdir(parents=True, exist_ok=True)
         img.write_bytes(b"data")
+        cache_dir = get_library_tech_dir(self.dest_dir, "data/thumbnails/cache")
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        orig_hk = media_thumbnails.compute_thumbnail_key(img)
+        (cache_dir / f"{orig_hk}.webp").write_bytes(b"WEBP_TEST_CACHE")
 
         conn = database.get_db()
         conn.execute(
@@ -1051,6 +1119,11 @@ class TestApiRoutes(unittest.TestCase):
         self.assertFalse(img.exists())
         trash_res = gallery_router.api_get_trash_items()
         self.assertEqual(len(trash_res["items"]), 1)
+        trashed_p = Path(trash_res["items"][0]["dest_path"])
+        self.assertTrue(trashed_p.exists())
+        self.assertEqual(trashed_p.read_bytes(), b"data")
+        trashed_hk = media_thumbnails.compute_thumbnail_key(trashed_p)
+        self.assertTrue((cache_dir / f"{trashed_hk}.webp").exists())
         self.assertEqual(trash_res["items"][0]["width"], 1920)
         self.assertEqual(trash_res["items"][0]["album_name"], "Vacances")
         self.assertEqual(trash_res["items"][0]["duration_sec"], 42.5)
@@ -1066,7 +1139,34 @@ class TestApiRoutes(unittest.TestCase):
 
         gallery_router.api_trash_action(gallery_router.TrashActionPayload(source_paths=["src_trash"], action="RESTORE"))
         self.assertTrue(img.exists())
+        self.assertTrue((self.dest_dir / "Albums" / "Vacances" / "photo.jpg").exists())
         self.assertEqual(len(gallery_router.api_get_trash_items()["items"]), 0)
+
+        # Pagination SQL + restore_all + nettoyage album_items/corrupted_files/cache sur DELETE_PERMANENTLY
+        img2 = self.dest_dir / "2024" / "photo2.jpg"
+        img2.write_bytes(b"data2")
+        c2 = database.get_db()
+        try:
+            c2.execute("INSERT INTO processed_files (source_path, dest_path, original_dest_path, status, file_size) VALUES (?, ?, ?, 'ok', 5)", ("src_t2", str(img2), str(img2)))
+            c2.execute("INSERT OR IGNORE INTO albums (album_id, name, full_path) VALUES (91, 'Vacances', 'Vacances')")
+            c2.execute("INSERT OR IGNORE INTO album_items (album_id, source_path, sort_index) VALUES (91, 'src_t2', 1)")
+            c2.commit()
+        finally:
+            c2.close()
+        gallery_router.api_trash_action(gallery_router.TrashActionPayload(source_paths=["src_trash", "src_t2"], action="MOVE_TO_TRASH"))
+        paged = gallery_router.api_get_trash_items(limit=1, offset=0)
+        self.assertEqual(paged["total"], 2)
+        self.assertTrue(paged["has_more"])
+        self.assertEqual(len(paged["items"]), 1)
+        rest_all = gallery_router.api_restore_all_trash()
+        self.assertEqual(rest_all["restored"], 2)
+        self.assertEqual(gallery_router.api_get_trash_items()["total"], 0)
+        gallery_router.api_trash_action(gallery_router.TrashActionPayload(source_paths=["src_t2"], action="DELETE_PERMANENTLY"))
+        c3 = database.get_db()
+        try:
+            self.assertEqual(c3.execute("SELECT COUNT(*) FROM album_items WHERE source_path = 'src_t2'").fetchone()[0], 0)
+        finally:
+            c3.close()
 
         # Interface Corbeille modernisée (sélection, tout restaurer, options, réglages durée)
         html = main.templates.get_template("index.html").render()
@@ -1074,14 +1174,14 @@ class TestApiRoutes(unittest.TestCase):
             'id="trash-sticky-header"', 'id="trash-options-btn"', 'id="trash-options-drawer"',
             'id="trash-page-settings-btn"', 'id="trash-sort-by"', 'id="trash-sort-dir-btn"',
             'id="trash-group-by"', 'id="trash-layout-btn-GRID"', 'id="trash-layout-btn-MASONRY"',
-            'id="trash-layout-btn-LIST"', 'id="trash-size-btn-SM"', 'id="trash-restore-all-btn"',
+            'id="trash-layout-btn-LIST"', 'id="trash-size-slider"', 'id="trash-restore-all-btn"',
             'id="trash-batch-bar"', 'id="trash-retention-badge"',
             'id="ps-trash-policy-section"', 'id="ps-trash-retention-days"',
         ):
             self.assertIn(tok, html)
 
-        gallery_js = (ROOT_DIR / "frontend" / "static" / "js" / "gallery.js").read_text(encoding="utf-8")
-        app_js = (ROOT_DIR / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        gallery_js = _read_gallery_js_bundle()
+        app_js = _read_app_js_bundle()
         groups_js = (ROOT_DIR / "frontend" / "static" / "js" / "groups.js").read_text(encoding="utf-8")
         self.assertIn("function toggleTrashOptionsBar(", app_js)
         for fn in (
@@ -1155,12 +1255,12 @@ class TestApiRoutes(unittest.TestCase):
     def test_gallery_sort_options_and_layout_controls(self):
         html = main.templates.get_template("index.html").render()
         for token in (
-            'value="modified"', "layout-btn-LIST", "size-btn-SM", "size-btn-MD", "size-btn-LG",
+            'value="modified"', "layout-btn-LIST", "gal-size-slider",
             "gal-options-btn", "gal-sort-dir-btn", "gal-sort-arrow", "toggleGallerySortOrder()",
             "alb-options-btn", "albums-options-drawer",
             "alb-sort-by", "alb-sort-order", "alb-sort-dir-btn", "alb-sort-arrow", "toggleAlbumSortOrder()",
             "alb-layout-btn-GRID", "alb-layout-btn-LIST",
-            "alb-size-btn-SM", "alb-size-btn-MD", "alb-size-btn-LG",
+            "alb-size-slider",
             "alb-total-label", "alb-active-filter-badge", "alb-new-btn",
             'id="tab-albums" class="hidden pr-3.5"',
             'id="tab-gallery" class="space-y-5 pr-3.5"',
@@ -1179,13 +1279,13 @@ class TestApiRoutes(unittest.TestCase):
         self.assertIn(".tl-gp-dot", theme_css_tl)
         self.assertIn("#timeline-hover-line", theme_css_tl)
         self.assertNotIn("timeline-visible", theme_css_tl)
-        gallery_js_alb = (ROOT_DIR / "frontend" / "static" / "js" / "gallery.js").read_text(encoding="utf-8")
+        gallery_js_alb = _read_gallery_js_bundle()
         self.assertNotIn("pulseGalleryTimelinePeek", gallery_js_alb)
         self.assertIn("function _initGooglePhotosTimelineScrubber(", gallery_js_alb)
         self.assertIn("function _findTimelineSegmentAtClientY(", gallery_js_alb)
         self.assertIn("function _scheduleScrubJump(", gallery_js_alb)
         self.assertIn("_pendingGalleryCustomSkip", gallery_js_alb)
-        app_js_tl = (ROOT_DIR / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js_tl = _read_app_js_bundle()
         self.assertIn("has-gallery-timeline", app_js_tl)
         self.assertIn("bg-rose-500/25 backdrop-blur-md", gallery_js_alb)
         self.assertNotIn("drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]", gallery_js_alb)
@@ -1213,9 +1313,7 @@ class TestApiRoutes(unittest.TestCase):
             'id="faces-content-filter"',
             'id="faces-layout-btn-GRID"',
             'id="faces-layout-btn-LIST"',
-            'id="faces-size-btn-SM"',
-            'id="faces-size-btn-MD"',
-            'id="faces-size-btn-LG"',
+            'id="faces-size-slider"',
             'id="faces-active-filter-badge"',
             'value="content"',
             'value="recent"',
@@ -1231,17 +1329,12 @@ class TestApiRoutes(unittest.TestCase):
             'id="places-content-filter"',
             'id="places-layout-btn-GRID"',
             'id="places-layout-btn-LIST"',
-            'id="places-size-btn-SM"',
-            'id="places-size-btn-MD"',
-            'id="places-size-btn-LG"',
+            'id="places-size-slider"',
             'id="places-active-filter-badge"',
             'id="world-map-card"',
             'id="map-viewport-filter-btn"',
             'Filtrer selon la carte',
-            'id="map-height-btn-SM"',
-            'Petite',
-            'Moyenne',
-            'Grande',
+            'id="map-height-slider"',
             'id="map-collapse-btn"',
             'id="place-single-sticky-header"',
             'id="place-single-options-btn"',
@@ -1250,8 +1343,8 @@ class TestApiRoutes(unittest.TestCase):
             'id="settings-home-country"',
         ):
             self.assertIn(marker_fp, html)
-        ai_views_js = (ROOT_DIR / "frontend" / "static" / "js" / "ai_views.js").read_text(encoding="utf-8")
-        app_js_fp = (ROOT_DIR / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        ai_views_js = _read_ai_views_js_bundle()
+        app_js_fp = _read_app_js_bundle()
         groups_js_fp = (ROOT_DIR / "frontend" / "static" / "js" / "groups.js").read_text(encoding="utf-8")
         self.assertIn("function toggleFacesOptionsBar(", app_js_fp)
         self.assertIn("function togglePlacesOptionsBar(", app_js_fp)
@@ -1272,7 +1365,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertIn("place-card", ai_views_js)
         self.assertIn("openSinglePlaceView", ai_views_js)
         self.assertIn("function togglePersonFaceEditMode(", ai_views_js)
-        self.assertIn("appendMediaBatchToContainer('tl-faces-grid', items, 0, true)", ai_views_js)
+        self.assertIn("_renderPagedMediaBatchGrid('tl-faces-grid', items)", ai_views_js)
         self.assertIn("GROUP_OPTIONS_DRAWER_IDS", groups_js_fp)
         self.assertIn("function _isCustomGroupOptionsOpen(", groups_js_fp)
 
@@ -1293,7 +1386,7 @@ class TestApiRoutes(unittest.TestCase):
             'openLightboxVideoExternal()',
         ):
             self.assertIn(vid_tok, html)
-        gallery_js_fp = (ROOT_DIR / "frontend" / "static" / "js" / "gallery.js").read_text(encoding="utf-8")
+        gallery_js_fp = _read_gallery_js_bundle()
         self.assertIn("function _getActiveGalleryViewIds(", gallery_js_fp)
         self.assertIn("function _getActiveMediaPrefKey(", gallery_js_fp)
         self.assertIn("function syncActiveMediaPrefsFromStorage(", gallery_js_fp)
@@ -1302,7 +1395,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertIn("function openLightboxVideoExternal(", gallery_js_fp)
         self.assertIn("border-radius: 28px 0 0 28px;", theme_css_tl)
         self.assertIn("rounded-l-[28px] rounded-r-none", html)
-        self.assertIn("appendMediaBatchToContainer('place-single-grid', sortedItems, 0, true)", ai_views_js)
+        self.assertIn("_renderPagedMediaBatchGrid('place-single-grid', sortedItems)", ai_views_js)
         self.assertIn("place_single:", groups_js_fp)
         self.assertIn(".sticky-options-header.is-stuck #places-filter-popover", theme_css_tl)
         self.assertIn("#world-map .leaflet-tile-pane", theme_css_tl)
@@ -1385,6 +1478,16 @@ class TestApiRoutes(unittest.TestCase):
         tab_settings_html = html[html.index('id="tab-settings"'):html.index('id="tab-activities"')]
         self.assertNotIn("sticky-view-header", tab_settings_html)
         self.assertIn("settings-power-bar", tab_settings_html)
+        for sid in (
+            "settings-hub-view",
+            "btn-settings-appearance", "settings-subpage-appearance", "btn-back-from-appearance",
+            "btn-settings-region", "settings-subpage-region", "btn-back-from-region",
+            "btn-settings-takeout", "settings-subpage-takeout", "btn-back-from-takeout",
+            "btn-settings-hardware", "settings-subpage-hardware", "btn-back-from-hardware",
+            "btn-settings-ai", "settings-subpage-ai", "btn-back-from-ai",
+            "btn-settings-maintenance", "settings-subpage-maintenance", "btn-back-from-maintenance",
+        ):
+            self.assertIn(sid, tab_settings_html)
         theme_css = (ROOT_DIR / "frontend" / "static" / "css" / "theme.css").read_text(encoding="utf-8")
         self.assertIn("#settings-power-bar.is-floating", theme_css)
         self.assertIn('html[data-theme="oled"]', theme_css)
@@ -1403,10 +1506,11 @@ class TestApiRoutes(unittest.TestCase):
         for removed_acc in ("sepia", "red", "yellow", "green", "pink", "purple", "orange"):
             self.assertNotIn(f'html[data-accent="{removed_acc}"]', theme_css)
 
-        app_js = (ROOT_DIR / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle()
         for tok in (
             "window.appSettings", "browseTakeoutExtractDir", "clearTakeoutExtractDir",
             "takeout_default_architecture", "_syncSettingsPowerBar",
+            "function openSettingsSubpage(", "function _syncSettingsHubSummaries(",
             "function setAppStyle(", "function setAppOled(", "function setAppNoShadows(",
             "function setAppLightboxStyle(",
             "function setAppAccent(", "function setAppCustomAccentColor(",
@@ -1532,15 +1636,17 @@ class TestApiRoutes(unittest.TestCase):
             self.assertIsNone(ver_bad)
             self.assertIn("does not match", err_bad)
 
-        # Vérification des mises à jour ExifTool (13.61 -> 13.64)
-        with patch.object(system_router, "_find_exiftool_executable", return_value=(good_exe, "13.61", None)), \
+        # Vérification des mises à jour ExifTool (13.61 -> 13.64) lorsque les MÀJ en ligne sont activées
+        with patch.object(system_router, "is_online_updates_enabled", return_value=True), \
+             patch.object(system_router, "_find_exiftool_executable", return_value=(good_exe, "13.61", None)), \
              patch.object(system_router, "_fetch_exiftool_latest_version", return_value="13.64"):
             upd_st = system_router.api_exiftool_status(check_update=True)
             self.assertTrue(upd_st["installed"])
             self.assertEqual(upd_st["latest_version"], "13.64")
             self.assertTrue(upd_st["update_available"])
 
-        with patch.object(system_router, "_find_exiftool_executable", return_value=(good_exe, "13.64", None)), \
+        with patch.object(system_router, "is_online_updates_enabled", return_value=True), \
+             patch.object(system_router, "_find_exiftool_executable", return_value=(good_exe, "13.64", None)), \
              patch.object(system_router, "_fetch_exiftool_latest_version", return_value="13.64"):
             ok_st = system_router.api_exiftool_status(check_update=True)
             self.assertFalse(ok_st["update_available"])
@@ -1595,7 +1701,8 @@ class TestApiRoutes(unittest.TestCase):
             self.assertEqual(ff_ver, "7.1")
             self.assertIsNone(ff_err)
 
-        with patch.object(system_router, "_find_ffmpeg_executable", return_value=(fake_ff, "7.1", None)), \
+        with patch.object(system_router, "is_online_updates_enabled", return_value=True), \
+             patch.object(system_router, "_find_ffmpeg_executable", return_value=(fake_ff, "7.1", None)), \
              patch.object(system_router, "_fetch_ffmpeg_latest_version", return_value="8.0"):
             ff_upd = system_router.api_ffmpeg_status(check_update=True)
             self.assertTrue(ff_upd["update_available"])
@@ -1628,7 +1735,8 @@ class TestApiRoutes(unittest.TestCase):
         clip_mod = [m for m in st["modules"] if m["id"] == "clip"][0]
         self.assertEqual([e["id"] for e in clip_mod["model_options"]], ["vit-b-32", "vit-b-16", "vit-l-14"])
 
-        with unittest.mock.patch.object(system_router, "_fetch_pypi_latest_version", return_value="99.0.0"):
+        with unittest.mock.patch.object(system_router, "is_online_updates_enabled", return_value=True), \
+             unittest.mock.patch.object(system_router, "_fetch_pypi_latest_version", return_value="99.0.0"):
             upd = system_router.api_ai_check_updates()
             self.assertTrue(upd["network_ok"])
             self.assertIn("updates", upd)
@@ -1747,7 +1855,7 @@ class TestApiRoutes(unittest.TestCase):
                 captured_prompts.extend(prompts)
                 out = np.zeros((len(prompts), 768), dtype=np.float32)
                 for idx, p in enumerate(prompts):
-                    if "portrait face" in p:
+                    if "portrait, face" in p:
                         out[idx, 0] = 0.21
                     else:
                         out[idx, 0] = 0.05
@@ -1766,9 +1874,9 @@ class TestApiRoutes(unittest.TestCase):
             )
 
         self.assertIsNone(res["visual_error"])
-        self.assertTrue(any("portrait face" in p for p in captured_prompts))
+        self.assertTrue(any("portrait, face" in p for p in captured_prompts))
         self.assertGreaterEqual(len(res["visual_candidates"]), 1)
-        self.assertEqual(res["visual_candidates"][0]["name"], "Portraits")
+        self.assertEqual(res["visual_candidates"][0]["name"], "Personnes & Portraits")
         self.assertTrue(res["visual_candidates"][0]["confident"])
 
         apply_res = metadata_studio_router.api_apply_media_categories(
@@ -2039,38 +2147,40 @@ class TestApiRoutes(unittest.TestCase):
         self.assertEqual(res["task"], "FACES")
 
         conn = database.get_db()
-        # Le visage manuel de Marie (embedding NULL) est préservé, Thomas est dans face_name_hints
-        manual_left = conn.execute("SELECT COUNT(*) FROM faces WHERE embedding IS NULL").fetchone()[0]
-        self.assertEqual(manual_left, 1)
-        hints = conn.execute("SELECT source_path, person_name FROM face_name_hints").fetchall()
-        self.assertEqual([(h[0], h[1]) for h in hints], [("p1.jpg", "Thomas")])
+        try:
+            # Le visage manuel de Marie (embedding NULL) est préservé, Thomas est dans face_name_hints
+            manual_left = conn.execute("SELECT COUNT(*) FROM faces WHERE embedding IS NULL").fetchone()[0]
+            self.assertEqual(manual_left, 1)
+            hints = conn.execute("SELECT source_path, person_name FROM face_name_hints").fetchall()
+            self.assertEqual([(h[0], h[1]) for h in hints], [("p1.jpg", "Thomas")])
 
-        # Simulation de re-détection avec un nouveau modèle sur p1.jpg et p2.jpg (légèrement décalé)
-        v1 = np.zeros(512, dtype=np.float32); v1[0] = 1.0
-        v2 = np.zeros(512, dtype=np.float32); v2[1] = 1.0
-        conn.execute(
-            "INSERT INTO faces (source_path, dest_path, timestamp, bbox, det_score, embedding) VALUES ('p1.jpg', 'd1.jpg', 1700000000, '54,52,184,182', 0.92, ?)",
-            (v1.tobytes(),),
-        )
-        conn.execute(
-            "INSERT INTO faces (source_path, dest_path, timestamp, bbox, det_score, embedding) VALUES ('p2.jpg', 'd2.jpg', 1700000001, '200,200,280,280', 0.90, ?)",
-            (v2.tobytes(),),
-        )
-        conn.commit()
+            # Simulation de re-détection avec un nouveau modèle sur p1.jpg et p2.jpg (légèrement décalé)
+            v1 = np.zeros(512, dtype=np.float32); v1[0] = 1.0
+            v2 = np.zeros(512, dtype=np.float32); v2[1] = 1.0
+            conn.execute(
+                "INSERT INTO faces (source_path, dest_path, timestamp, bbox, det_score, embedding) VALUES ('p1.jpg', 'd1.jpg', 1700000000, '54,52,184,182', 0.92, ?)",
+                (v1.tobytes(),),
+            )
+            conn.execute(
+                "INSERT INTO faces (source_path, dest_path, timestamp, bbox, det_score, embedding) VALUES ('p2.jpg', 'd2.jpg', 1700000001, '200,200,280,280', 0.90, ?)",
+                (v2.tobytes(),),
+            )
+            conn.commit()
 
-        restored = faces_ai.apply_face_name_hints(conn)
-        self.assertEqual(restored, 1)
-        faces_ai.run_face_clustering(conn)
+            restored = faces_ai.apply_face_name_hints(conn)
+            self.assertEqual(restored, 1)
+            faces_ai.run_face_clustering(conn)
 
-        names_by_src = {
-            r[0]: r[1]
-            for r in conn.execute(
-                "SELECT f.source_path, p.name FROM faces f JOIN persons p ON f.person_id = p.person_id WHERE f.embedding IS NOT NULL"
-            ).fetchall()
-        }
-        marie_row = conn.execute("SELECT person_id FROM persons WHERE name = 'Marie'").fetchone()
-        marie_cnt = conn.execute("SELECT COUNT(*) FROM persons WHERE name = 'Marie'").fetchone()[0]
-        conn.close()
+            names_by_src = {
+                r[0]: r[1]
+                for r in conn.execute(
+                    "SELECT f.source_path, p.name FROM faces f JOIN persons p ON f.person_id = p.person_id WHERE f.embedding IS NOT NULL"
+                ).fetchall()
+            }
+            marie_row = conn.execute("SELECT person_id FROM persons WHERE name = 'Marie'").fetchone()
+            marie_cnt = conn.execute("SELECT COUNT(*) FROM persons WHERE name = 'Marie'").fetchone()[0]
+        finally:
+            conn.close()
         self.assertEqual(names_by_src.get("p1.jpg"), "Thomas")
         self.assertEqual(marie_cnt, 1)
 
@@ -2129,7 +2239,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertLess(html.index("lightboxAddToAlbum()"), html.index("lightboxShareMedia()"))
         self.assertLess(html.index("lightboxShareMedia()"), html.index("toggleLightboxInfoDrawer()"))
 
-        gallery_js = (ROOT_DIR / "frontend" / "static" / "js" / "gallery.js").read_text(encoding="utf-8")
+        gallery_js = _read_gallery_js_bundle()
         for js_fn in (
             "function openLightboxSmartCategory(",
             "function openLightboxCategoriesEditor(",
@@ -2266,7 +2376,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertIn("recent_ts", thomas_entry)
         self.assertIn("added_ts", thomas_entry)
         self.assertIn("max_face_id", thomas_entry)
-        ai_views_js_lb = (ROOT_DIR / "frontend" / "static" / "js" / "ai_views.js").read_text(encoding="utf-8")
+        ai_views_js_lb = _read_ai_views_js_bundle()
         self.assertIn("p.media_count", ai_views_js_lb)
 
     def test_lightbox_albums_card_and_editor(self):
@@ -2293,7 +2403,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertNotIn("lb-albums-edit-new-parent", html)
         self.assertNotIn("addLightboxMediaToAlbumFromInput", html)
 
-        gallery_js = (ROOT_DIR / "frontend" / "static" / "js" / "gallery.js").read_text(encoding="utf-8")
+        gallery_js = _read_gallery_js_bundle()
         for js_fn in (
             "function _compareAlbumItems(",
             "function onInputLightboxAlbumSearch(",
@@ -2431,7 +2541,8 @@ class TestApiRoutes(unittest.TestCase):
         import search_map_router
         import metadata_studio_router
 
-        with patch.object(search_map_router, "_fetch_nominatim_city", return_value=("Lyon", "France", "Lyon, France")) as mock_nom:
+        with patch.object(search_map_router, "is_online_map_enabled", return_value=True), \
+             patch.object(search_map_router, "_fetch_nominatim_city", return_value=("Lyon", "France", "Lyon, France")) as mock_nom:
             first = search_map_router.api_reverse_geocode(45.7640, 4.8357)
             self.assertEqual(first["city"], "Lyon")
             self.assertEqual(first["label"], "Lyon, France")
@@ -2465,14 +2576,15 @@ class TestApiRoutes(unittest.TestCase):
         self.assertEqual(inspected["location_city"], "Lyon")
         self.assertEqual(inspected["location_label"], "Lyon, France")
 
-        gallery_js = (ROOT_DIR / "frontend" / "static" / "js" / "gallery.js").read_text(encoding="utf-8")
+        gallery_js = _read_gallery_js_bundle()
         self.assertIn("resolveLightboxPlaceCity", gallery_js)
         self.assertNotIn("`${lat.toFixed(3)}, ${lon.toFixed(3)}`", gallery_js)
-        ai_views_js = (ROOT_DIR / "frontend" / "static" / "js" / "ai_views.js").read_text(encoding="utf-8")
+        ai_views_js = _read_ai_views_js_bundle()
         self.assertNotIn("Zone (${key})", ai_views_js)
 
         # Vérification pays d'origine vs étranger (région + pays à côté de la ville)
         with (
+            patch.object(search_map_router, "is_online_map_enabled", return_value=True),
             patch.object(search_map_router, "load_settings", return_value={"home_country": "France"}),
             patch.object(search_map_router, "_fetch_nominatim_city", return_value=("Rome", "Latium", "Italie", "Rome, Italie")),
         ):
@@ -2484,13 +2596,15 @@ class TestApiRoutes(unittest.TestCase):
         self.assertEqual(foreign["place_subtitle"], "Latium, Italie")
         self.assertEqual(foreign["place_title"], "Rome · Latium, Italie")
 
-        with patch.object(search_map_router, "load_settings", return_value={"home_country": "France"}):
+        with patch.object(search_map_router, "is_online_map_enabled", return_value=True), \
+             patch.object(search_map_router, "load_settings", return_value={"home_country": "France"}):
             domestic = search_map_router.api_reverse_geocode(45.7640, 4.8357)
         self.assertFalse(domestic["is_foreign"])
         self.assertEqual(domestic["place_subtitle"], "")
 
         # Deux villes proches dans le même carré toFixed(1) (Lyon vs Villeurbanne) doivent rester distinctes
         with (
+            patch.object(search_map_router, "is_online_map_enabled", return_value=True),
             patch.object(search_map_router, "load_settings", return_value={"home_country": "France"}),
             patch.object(search_map_router, "_fetch_nominatim_city", return_value=("Villeurbanne", "Auvergne-Rhône-Alpes", "France", "Villeurbanne, France")),
         ):
@@ -2615,8 +2729,8 @@ class TestApiRoutes(unittest.TestCase):
         self.assertNotIn("<span>Analyser les médias</span>", batch_html)
 
         self.assertIn('id="lb-analyze-modal" class="hidden fixed inset-0 z-[60]', html)
-        gallery_js = (ROOT_DIR / "frontend" / "static" / "js" / "gallery.js").read_text(encoding="utf-8")
-        app_js = (ROOT_DIR / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        gallery_js = _read_gallery_js_bundle()
+        app_js = _read_app_js_bundle()
         theme_css = (ROOT_DIR / "frontend" / "static" / "css" / "theme.css").read_text(encoding="utf-8")
         self.assertIn("function openBatchAnalyzeModal(", gallery_js)
         self.assertIn("async function _runBatchMediaAnalysis(", gallery_js)
@@ -2734,9 +2848,9 @@ class TestApiRoutes(unittest.TestCase):
         self.assertNotIn('id="tab-btn-similar"', sidebar_html)
         self.assertNotIn('sub-tools-nav', sidebar_html)
         self.assertLess(sidebar_html.index('id="tab-btn-types"'), sidebar_html.index('id="tab-btn-tools"'))
-        self.assertLess(sidebar_html.index('id="tab-btn-tools"'), sidebar_html.index('id="tab-btn-activities"'))
-        self.assertLess(sidebar_html.index('id="tab-btn-activities"'), sidebar_html.index('id="tab-btn-trash"'))
-        self.assertLess(sidebar_html.index('id="tab-btn-trash"'), sidebar_html.index('id="tab-btn-settings"'))
+        self.assertLess(sidebar_html.index('id="tab-btn-tools"'), sidebar_html.index('id="tab-btn-trash"'))
+        self.assertLess(sidebar_html.index('id="tab-btn-trash"'), sidebar_html.index('id="tab-btn-activities"'))
+        self.assertLess(sidebar_html.index('id="tab-btn-activities"'), sidebar_html.index('id="tab-btn-settings"'))
         self.assertNotIn('sidebar-glass-panel', sidebar_html)
         self.assertIn('id="sidebar-header"', sidebar_html)
         self.assertNotIn('sidebar-header-glass', sidebar_html)
@@ -2751,11 +2865,20 @@ class TestApiRoutes(unittest.TestCase):
         self.assertNotIn('rgba(var(--bg-app-rgb)', theme_css)
         self.assertIn('position: fixed;\n  left: 0;\n  right: 6px;\n  bottom: 0;', theme_css)
         self.assertNotIn('border-bottom: 1px solid var(--border-subtle)', theme_css)
-        self.assertLess(html.index('Activités</h1>'), html.index('id="btn-recent-activities"'))
-        self.assertLess(html.index('id="btn-recent-activities"'), html.index('id="activities-current-section"'))
+        self.assertLess(html.index('Activités</h1>'), html.index('id="activities-current-section"'))
+        self.assertLess(html.index('id="activities-current-section"'), html.index('id="activities-live-console-panel"'))
+        self.assertLess(html.index('id="activities-live-console-panel"'), html.index('id="btn-history-activities"'))
+        self.assertLess(html.index('id="btn-history-activities"'), html.index('id="btn-errors-activities"'))
+        self.assertLess(html.index('id="btn-errors-activities"'), html.index('id="activities-media-group-heading"'))
+        self.assertLess(html.index('id="activities-media-group-heading"'), html.index('id="btn-recent-activities"'))
+        self.assertLess(html.index('id="btn-recent-activities"'), html.index('id="btn-corrupted-activities"'))
         self.assertNotIn('id="activities-current-heading"', html)
-        self.assertLess(html.index('id="activities-current-section"'), html.index('>Historique</h2>'))
-        self.assertLess(html.index('>Historique</h2>'), html.index('id="activities-full-list"'))
+        self.assertIn('id="activities-subpage-corrupted"', html)
+        self.assertIn('id="activities-subpage-history"', html)
+        self.assertIn('id="activities-subpage-errors"', html)
+        self.assertIn('id="activities-errors-history-section"', html)
+        self.assertLess(html.index('id="activities-subpage-history"'), html.index('id="activities-full-list"'))
+        self.assertLess(html.index('id="activities-subpage-errors"'), html.index('id="activities-errors-section"'))
         self.assertIn('id="lib-create-avatar-letter"', html)
         self.assertIn('id="lib-create-avatar-img"', html)
         self.assertIn('id="lib-create-icon-file-input"', html)
@@ -2766,7 +2889,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertIn('id="lib-edit-name-editor"', html)
 
         libraries_js = (ROOT_DIR / "frontend" / "static" / "js" / "libraries.js").read_text(encoding="utf-8")
-        app_js = (ROOT_DIR / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle()
         self.assertIn("function syncActiveLibraryAvatars(", libraries_js)
         self.assertIn("function toggleEditLibraryNameInput(", libraries_js)
         self.assertIn("async function uploadActiveLibraryIcon(", libraries_js)
@@ -3243,27 +3366,28 @@ class TestApiRoutes(unittest.TestCase):
                 options={},
             )
             expected_tech = dest_dir / "Phototo"
-            expected_db = expected_tech / "library_vacances_2026.db"
+            expected_data = expected_tech / "data"
+            expected_db = expected_data / "library_vacances_2026.db"
             self.assertEqual(Path(entry["db_path"]), expected_db)
             self.assertTrue(expected_tech.is_dir())
             self.assertEqual(
-                library_manager.get_library_tech_dir(dest_dir, "Miniatures_Cache"),
-                expected_tech / "Miniatures_Cache",
+                library_manager.get_library_tech_dir(dest_dir, "data/thumbnails/cache"),
+                expected_data / "thumbnails" / "cache",
             )
             self.assertEqual(
                 library_manager.get_takeout_buffer_dir(dest_dir),
-                expected_tech / "_Temp_Takeout_Buffer",
+                expected_data / "temp" / "takeout",
             )
 
             # Même si un dossier racine existe déjà, tout reste strictement sous <dest_dir>/Phototo
             other_dest = self.tmp_path / "StrictPhotos"
-            (other_dest / "Miniatures_Cache").mkdir(parents=True, exist_ok=True)
+            (other_dest / "thumbnails" / "cache").mkdir(parents=True, exist_ok=True)
             self.assertEqual(
-                library_manager.get_library_tech_dir(other_dest, "Miniatures_Cache"),
-                other_dest / "Phototo" / "Miniatures_Cache",
+                library_manager.get_library_tech_dir(other_dest, "data/thumbnails/cache"),
+                other_dest / "Phototo" / "data" / "thumbnails" / "cache",
             )
 
-            # Sauvegarde DB placée sous <dest_dir>/Phototo/Sauvegardes_DB
+            # Sauvegarde DB placée sous <dest_dir>/Phototo/data/backups
             with (
                 patch.object(database, "get_active_db_and_dest", return_value=(expected_db, dest_dir)),
                 patch.object(system_router, "get_active_db_and_dest", return_value=(expected_db, dest_dir)),
@@ -3271,7 +3395,7 @@ class TestApiRoutes(unittest.TestCase):
                 database.get_db().close()
                 bkp = system_router.api_backup_database()
             bkp_path = Path(bkp["backup_path"])
-            self.assertEqual(bkp_path.parent, expected_tech / "Sauvegardes_DB")
+            self.assertEqual(bkp_path.parent, expected_data / "backups")
             self.assertTrue(bkp_path.exists())
 
             # Déplacement de la destination de la bibliothèque : db_path reste pointé vers <new_dest>/Phototo/...
@@ -3287,9 +3411,9 @@ class TestApiRoutes(unittest.TestCase):
             cfg_after = library_manager.load_libraries()
             self.assertEqual(
                 Path(cfg_after["libraries"]["Vacances 2026"]["db_path"]),
-                moved_dest / "Phototo" / "library_vacances_2026.db",
+                moved_dest / "Phototo" / "data" / "library_vacances_2026.db",
             )
-            self.assertTrue((moved_dest / "Phototo" / "library_vacances_2026.db").exists())
+            self.assertTrue((moved_dest / "Phototo" / "data" / "library_vacances_2026.db").exists())
 
     def test_error_translation_status_dots_warning_position_and_preflight(self):
         import sqlite3
@@ -3354,7 +3478,7 @@ class TestApiRoutes(unittest.TestCase):
 
         # 4. Vérifications UI : point de statut, bouton d'avertissement déplacé à côté de Fichiers traités, preflight wizard
         topbar_html = (ROOT_DIR / "frontend" / "templates" / "components" / "topbar.html").read_text(encoding="utf-8")
-        app_js = (ROOT_DIR / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle()
         wiz_html = (ROOT_DIR / "frontend" / "templates" / "components" / "modals" / "import_wizard_modal.html").read_text(encoding="utf-8")
         wiz_js = (ROOT_DIR / "frontend" / "static" / "js" / "import_wizard.js").read_text(encoding="utf-8")
 
@@ -3523,7 +3647,7 @@ class TestApiRoutes(unittest.TestCase):
                     chk_res = system_router.api_check_activities_sources()
                 self.assertEqual(chk_res, {"status": "checking"})
                 self.assertEqual(mock_chk_thread.call_count, 1)
-                self.assertIn("/api/activities/check_sources", app_js)
+                self.assertNotIn("/api/activities/check_sources", app_js)
                 self.assertFalse(hasattr(pipeline_runner, "start_source_files_watcher_thread"))
                 self.assertTrue(callable(pipeline_runner.check_source_files_on_startup_async))
         finally:
@@ -3658,7 +3782,7 @@ class TestApiRoutes(unittest.TestCase):
 
     def test_studio_layers_menu_hex_rgb_and_windows_fonts(self):
         modal_html = (Path(__file__).resolve().parent.parent / "frontend" / "templates" / "components" / "modals" / "studio_modal.html").read_text(encoding="utf-8")
-        studio_js = (Path(__file__).resolve().parent.parent / "frontend" / "static" / "js" / "studio_exif.js").read_text(encoding="utf-8")
+        studio_js = _read_studio_js_bundle()
 
         for token in (
             'id="studio-stab-layers"',
@@ -3764,7 +3888,7 @@ class TestApiRoutes(unittest.TestCase):
 
     def test_studio_ajuster_order_bg_remove_auto_retouch_and_history(self):
         modal_html = (Path(__file__).resolve().parent.parent / "frontend" / "templates" / "components" / "modals" / "studio_modal.html").read_text(encoding="utf-8")
-        studio_js = (Path(__file__).resolve().parent.parent / "frontend" / "static" / "js" / "studio_exif.js").read_text(encoding="utf-8")
+        studio_js = _read_studio_js_bundle()
 
         # 1. Ton renommé en Ajuster et placé en 2e position
         self.assertIn("<span>Ajuster</span>", modal_html)
@@ -3889,6 +4013,1459 @@ class TestApiRoutes(unittest.TestCase):
         with Image.open(out_bdr) as bim:
             self.assertGreater(bim.size[0], 180)
             self.assertGreater(bim.size[1], 140)
+
+    def test_local_frontend_assets_and_offline_mode_alternatives(self):
+        import prompt_translator
+
+        # 1. Tous les assets UI (Tailwind, polices, Leaflet, MarkerCluster, GeoJSON monde) sont servis en local
+        html = main.templates.get_template("index.html").render()
+        for ext_cdn in ("cdn.tailwindcss.com", "fonts.googleapis.com", "unpkg.com"):
+            self.assertNotIn(ext_cdn, html)
+        for local_ref in (
+            "/static/favicon.svg",
+            "/static/css/tailwind.built.css",
+            "/static/vendor/fonts/plus-jakarta-sans.css",
+            "/static/vendor/leaflet/leaflet.css",
+            "/static/vendor/leaflet/MarkerCluster.css",
+            "/static/vendor/leaflet/MarkerCluster.Default.css",
+            "/static/vendor/leaflet/leaflet.js",
+            "/static/vendor/leaflet/leaflet.markercluster.js",
+        ):
+            self.assertIn(local_ref, html)
+            rel_path = local_ref.lstrip("/").replace("static/", "frontend/static/")
+            self.assertTrue((ROOT_DIR / rel_path).is_file(), f"Missing local asset: {rel_path}")
+
+        self.assertTrue((ROOT_DIR / "frontend" / "static" / "vendor" / "map" / "world_countries.geojson").is_file())
+        self.assertTrue((ROOT_DIR / "backend" / "data" / "cities_offline.tsv.gz").is_file())
+
+        self.assertIn('id="settings-online-map"', html)
+        self.assertIn('id="settings-online-translate"', html)
+        self.assertIn('id="settings-online-updates"', html)
+        self.assertIn('id="settings-takeout-album-copy-mode"', html)
+        self.assertIn('id="map-offline-badge"', html)
+
+        for js_name in ("app.js", "app_suggestions.js", "ai_views.js", "ai_compare.js", "gallery.js", "gallery_albums.js", "gallery_trash_stats.js", "gallery_lightbox.js", "studio_exif.js", "studio_layers_video.js"):
+            js_src = (ROOT_DIR / "frontend" / "static" / "js" / js_name).read_text(encoding="utf-8")
+            self.assertNotIn("tile.openstreetmap.org", js_src)
+            self.assertNotIn("nominatim.openstreetmap.org", js_src)
+
+        # 2. Phototo est 100 % hors-ligne par défaut (options en ligne désactivées) + blocage des appels réseau
+        save_res = system_router.api_save_settings_route(system_router.SettingsPayload(
+            scanned_folders=[],
+            takeout_extract_dir="",
+            timezone="Europe/Paris",
+            language="fr",
+            home_country="France",
+            online_map_enabled=False,
+            online_translate_enabled=False,
+            online_updates_enabled=False,
+            gpu_mode="auto",
+        ))
+        self.assertFalse(save_res["settings"]["online_map_enabled"])
+        self.assertFalse(save_res["settings"]["online_translate_enabled"])
+        self.assertFalse(save_res["settings"]["online_updates_enabled"])
+        self.assertTrue(settings_manager.is_offline_mode())
+
+        with patch.object(system_router, "_fetch_pypi_latest_version") as mock_pypi:
+            upd = system_router.api_ai_check_updates()
+            self.assertTrue(upd["offline_mode"])
+            self.assertFalse(upd["network_ok"])
+            mock_pypi.assert_not_called()
+
+        with patch.object(system_router, "_fetch_exiftool_latest_version") as mock_et_upd:
+            et_st = system_router.api_exiftool_status(check_update=True)
+            self.assertTrue(et_st["offline_mode"])
+            self.assertFalse(et_st["update_checked"])
+            mock_et_upd.assert_not_called()
+
+        with patch.object(system_router, "_fetch_ffmpeg_latest_version") as mock_ff_upd:
+            ff_st = system_router.api_ffmpeg_status(check_update=True)
+            self.assertTrue(ff_st["offline_mode"])
+            self.assertFalse(ff_st["update_checked"])
+            mock_ff_upd.assert_not_called()
+
+        with self.assertRaises(system_router.HTTPException) as ai_exc:
+            system_router.api_ai_action(system_router.AiActionPayload(module="faces", action="install"))
+        self.assertEqual(ai_exc.exception.status_code, 400)
+
+        # 3. Traduction FR -> EN hors-ligne (lexique enrichi + pluriels, sans requête Google)
+        prompt_translator._FR_EN_CACHE.clear()
+        with patch.object(prompt_translator, "_online_translate_fr_en") as mock_online_tr:
+            tr_res = prompt_translator.translate_fr_to_en("coucher de soleil sur les falaises")
+            mock_online_tr.assert_not_called()
+        self.assertIn("sunset", tr_res)
+        self.assertIn("cliff", tr_res)
+
+        # 4. Géocodage inverse & recherche de lieux hors-ligne via GeoNames local (sans Nominatim)
+        with patch.object(search_map_router, "_fetch_nominatim_city") as mock_nom_rev:
+            tokyo_geo = search_map_router.api_reverse_geocode(35.6762, 139.6503)
+            mock_nom_rev.assert_not_called()
+        self.assertEqual(tokyo_geo["city"], "Tokyo")
+        self.assertEqual(tokyo_geo["country"], "Japon")
+        self.assertTrue(tokyo_geo["is_foreign"])
+
+        with patch.object(search_map_router, "_search_nominatim_places") as mock_nom_search:
+            s_res = search_map_router.api_search_place(q="Marseille", limit=3)
+            mock_nom_search.assert_not_called()
+        self.assertTrue(s_res["offline"])
+        self.assertEqual(s_res["source"], "offline")
+        self.assertGreaterEqual(len(s_res["results"]), 1)
+        self.assertEqual(s_res["results"][0]["name"], "Marseille")
+
+        # 5. Proxy / cache de tuiles carte : 204 si absent hors-ligne, PNG si en cache, téléchargement & mise en cache si en ligne
+        uncached = search_map_router.api_map_tile(5, 16, 11)
+        self.assertEqual(uncached.status_code, 204)
+
+        class _FakeTileResp:
+            def __init__(self, body: bytes):
+                self._b = body
+            def read(self):
+                return self._b
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        system_router.api_save_settings_route(system_router.SettingsPayload(
+            scanned_folders=[],
+            takeout_extract_dir="",
+            timezone="Europe/Paris",
+            language="fr",
+            home_country="France",
+            offline_mode=False,
+            gpu_mode="auto",
+        ))
+        fake_png = b"\x89PNG\r\n\x1a\nfake_tile"
+        with patch.object(search_map_router.urllib.request, "urlopen", return_value=_FakeTileResp(fake_png)) as mock_tile_dl:
+            online_tile = search_map_router.api_map_tile(5, 16, 11)
+            self.assertEqual(online_tile.status_code, 200)
+            self.assertEqual(mock_tile_dl.call_count, 1)
+
+        system_router.api_save_settings_route(system_router.SettingsPayload(
+            scanned_folders=[],
+            takeout_extract_dir="",
+            timezone="Europe/Paris",
+            language="fr",
+            home_country="France",
+            offline_mode=True,
+            gpu_mode="auto",
+        ))
+        with patch.object(search_map_router.urllib.request, "urlopen") as mock_tile_offline:
+            cached_tile = search_map_router.api_map_tile(5, 16, 11)
+            mock_tile_offline.assert_not_called()
+        self.assertTrue(Path(cached_tile.path).is_file())
+
+    def test_custom_lexicon_crud_and_map_admin_boundaries(self):
+        # 1. Lexique personnalisé : UI + API CRUD + priorité sur les mots/expressions intégrés
+        html = main.templates.get_template("index.html").render()
+        for tok in (
+            'id="settings-categories-card"',
+            'id="cat-settings-parent"',
+            'id="cat-settings-name"',
+            'id="cat-settings-prompt-en"',
+            'id="cat-settings-translate-btn"',
+            'id="settings-categories-list"',
+            'createCategoryFromSettings()',
+            'translateNewCategoryOnline()',
+            'id="map-zone-level-group"',
+            'id="map-selected-zone-banner"',
+            'openSelectedMapZonePhotos()',
+            'clearMapZoneSelection()',
+        ):
+            self.assertIn(tok, html)
+        self.assertNotIn('id="settings-lexicon-card"', html)
+
+        theme_css = (ROOT_DIR / "frontend" / "static" / "css" / "theme.css").read_text(encoding="utf-8")
+        self.assertIn(".leaflet-container .leaflet-interactive:focus", theme_css)
+        self.assertIn("outline: none;", theme_css)
+
+        ai_views_js = _read_ai_views_js_bundle()
+        for sym in (
+            "_pointInGeoJsonFeature",
+            "setMapBoundaryLevel",
+            "_selectMapAdminZone",
+            "_getFilteredPlacesWithZone",
+            "openSelectedMapZonePhotos",
+            "/api/map/boundaries",
+        ):
+            self.assertIn(sym, ai_views_js)
+
+        lex0 = system_router.api_get_custom_lexicon()
+        self.assertEqual(lex0["entries"], [])
+        self.assertGreater(lex0["builtin_count"], 150)
+        self.assertEqual(len(lex0["builtin_entries"]), lex0["builtin_count"])
+        builtin_map = {e["fr"]: e["en"] for e in lex0["builtin_entries"]}
+        self.assertEqual(builtin_map.get("montagne"), "mountain")
+        self.assertEqual(builtin_map.get("coucher de soleil"), "sunset")
+
+        system_router.api_save_settings_route(system_router.SettingsPayload(
+            scanned_folders=[],
+            takeout_extract_dir="",
+            timezone="Europe/Paris",
+            language="fr",
+            home_country="France",
+            offline_mode=True,
+            gpu_mode="auto",
+        ))
+
+        add1 = system_router.api_upsert_custom_lexicon(system_router.LexiconEntryPayload(fr="parapente", en="paragliding"))
+        self.assertEqual(len(add1["entries"]), 1)
+        add2 = system_router.api_upsert_custom_lexicon(system_router.LexiconEntryPayload(fr="coucher de lune", en="moonset"))
+        self.assertEqual(len(add2["entries"]), 2)
+
+        with patch.object(prompt_translator, "_online_translate_fr_en") as mock_on:
+            t_word = prompt_translator.translate_fr_to_en("parapentes en montagne")
+            t_phrase = prompt_translator.translate_fr_to_en("coucher de lune sur le lac")
+            mock_on.assert_not_called()
+        self.assertIn("paragliding", t_word)
+        self.assertIn("mountain", t_word)
+        self.assertEqual(t_phrase, "moonset lake")
+        builtin_ph_en, builtin_ph_known = prompt_translator._offline_translate_fr_en("coucher de soleil à la plage")
+        self.assertEqual(builtin_ph_en, "sunset beach")
+        self.assertTrue(builtin_ph_known)
+
+        del_res = system_router.api_delete_custom_lexicon_post(system_router.LexiconDeletePayload(fr="parapente"))
+        self.assertEqual(len(del_res["entries"]), 1)
+        self.assertEqual(del_res["entries"][0]["fr"], "coucher de lune")
+
+        # 2. Contours administratifs : pays, régions (dont Île-de-France), départements FR et états US
+        countries = search_map_router.api_map_boundaries(level="countries")
+        self.assertEqual(countries["type"], "FeatureCollection")
+        fr_country = [f for f in countries["features"] if (f.get("properties") or {}).get("iso") == "FR"]
+        self.assertGreaterEqual(len(fr_country), 1)
+
+        fr_regs = search_map_router.api_map_boundaries(level="regions", iso="FR")
+        fr_reg_names = {(f.get("properties") or {}).get("name") for f in fr_regs["features"]}
+        self.assertIn("Île-de-France", fr_reg_names)
+        self.assertGreaterEqual(len(fr_regs["features"]), 13)
+
+        # En zoomant sur la France via bbox sans iso, les vraies régions françaises (Île-de-France) sont retournées
+        bbox_regs = search_map_router.api_map_boundaries(level="regions", bbox="-5.5,41.0,10.0,51.5")
+        bbox_names = {(f.get("properties") or {}).get("name") for f in bbox_regs["features"]}
+        self.assertIn("Île-de-France", bbox_names)
+
+        # Départements français autour de Paris
+        fr_deps = search_map_router.api_map_boundaries(level="departements", bbox="1.4,48.1,3.6,49.3")
+        dep_codes = {(f.get("properties") or {}).get("code") for f in fr_deps["features"]}
+        self.assertIn("75", dep_codes)
+        self.assertIn("78", dep_codes)
+
+        # États / régions dans un autre pays (US)
+        us_states = search_map_router.api_map_boundaries(level="regions", iso="US")
+        us_names = {(f.get("properties") or {}).get("name") for f in us_states["features"]}
+        self.assertTrue(any("Californi" in (n or "") for n in us_names))
+
+    def test_offline_audit_fixes_and_optimizations(self):
+        # 1. Recherche géo hors-ligne : virgules, régions, pays et exonymes FR
+        self.assertEqual(offline_geo.search_places_offline("Paris, France", limit=3)[0]["name"], "Paris")
+        bzh = offline_geo.search_places_offline("Bretagne", limit=5)
+        self.assertTrue(any((r.get("region") or "").lower() in ("bretagne", "brittany") for r in bzh))
+        self.assertEqual(bzh[0]["name"], "Rennes")
+        self.assertEqual(offline_geo.search_places_offline("Londres", limit=2)[0]["name"], "London")
+        self.assertEqual(offline_geo.search_places_offline("Bruxelles", limit=2)[0]["name"], "Brussels")
+        self.assertEqual(offline_geo.search_places_offline("Pekin", limit=2)[0]["name"], "Beijing")
+        cn_res = offline_geo.search_places_offline("Chine", limit=3)
+        self.assertTrue(any("chine" in (r.get("country") or "").lower() for r in cn_res))
+
+        # 2. Endpoint /api/map/cities pour repères vectoriels au zoom élevé
+        cities_res = search_map_router.api_map_cities(bbox="2.1,48.7,2.6,49.0", limit=10)
+        self.assertTrue(any(c["name"] == "Paris" for c in cities_res["cities"]))
+
+        # 3. Cache géocodage 'offline' ignoré en mode en ligne afin de permettre le ré-affinement Nominatim
+        conn = database.get_db()
+        src = str(self.dest_dir / "gps_offline_upgrade.jpg")
+        dest = str(self.dest_dir / "gps_offline_upgrade.jpg")
+        Path(src).write_bytes(b"jpg")
+        conn.execute(
+            "INSERT INTO processed_files (source_path, dest_path, timestamp, latitude, longitude, is_duplicate, is_trashed) "
+            "VALUES (?, ?, 1700000000, 48.86, 2.35, 0, 0)",
+            (src, dest),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO geocode_cache (lat_key, lon_key, city, region, country, display_label, source) "
+            "VALUES (48.86, 2.35, 'ParisApprox', 'Île-de-France', 'France', 'ParisApprox, France', 'offline')"
+        )
+        conn.commit()
+        conn.close()
+
+        system_router.api_save_settings_route(system_router.SettingsPayload(
+            scanned_folders=[], takeout_extract_dir="", timezone="Europe/Paris",
+            language="fr", home_country="France", offline_mode=True, gpu_mode="auto",
+        ))
+        pts_off = search_map_router.api_map_points()
+        p_off = [p for p in pts_off["points"] if p["source_path"] == src][0]
+        self.assertEqual(p_off["city"], "ParisApprox")
+
+        system_router.api_save_settings_route(system_router.SettingsPayload(
+            scanned_folders=[], takeout_extract_dir="", timezone="Europe/Paris",
+            language="fr", home_country="France", offline_mode=False, gpu_mode="auto",
+        ))
+        pts_on = search_map_router.api_map_points()
+        p_on = [p for p in pts_on["points"] if p["source_path"] == src][0]
+        self.assertEqual(p_on["city"], "")
+
+        # 4. Garde mode hors-ligne sur Studio AI + CLIP local_files_only + GZip + optimisations JS
+        system_router.api_save_settings_route(system_router.SettingsPayload(
+            scanned_folders=[], takeout_extract_dir="", timezone="Europe/Paris",
+            language="fr", home_country="France", offline_mode=True, gpu_mode="auto",
+        ))
+        with self.assertRaises(HTTPException) as ctx_inp:
+            metadata_studio_router.api_studio_ai_inpaint_install()
+        self.assertEqual(ctx_inp.exception.status_code, 400)
+        with self.assertRaises(HTTPException) as ctx_bg:
+            metadata_studio_router.api_studio_ai_bg_remove_install()
+        self.assertEqual(ctx_bg.exception.status_code, 400)
+
+        import indexeur_semantique_gps as isg
+        fake_st_cls = MagicMock()
+        fake_st_mod = types.SimpleNamespace(SentenceTransformer=fake_st_cls)
+        fake_torch_mod = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False))
+        with patch.dict(sys.modules, {"sentence_transformers": fake_st_mod, "torch": fake_torch_mod}), \
+             patch.object(isg, "_vision_model", None), \
+             patch.object(isg, "_text_model", None), \
+             patch.object(isg, "_loaded_clip_key", None):
+            isg.get_clip_models()
+        self.assertTrue(fake_st_cls.called)
+        self.assertEqual(fake_st_cls.call_args.kwargs.get("local_files_only"), True)
+
+        self.assertTrue(any("GZip" in repr(m) for m in api_routes.app.user_middleware))
+
+        ai_views_js = _read_ai_views_js_bundle()
+        app_js = _read_app_js_bundle()
+        for sym in ("_getSmartFeatureBounds", "_ensureLeafletMapInitialized", "_MAP_BOUNDARY_CACHE_MAX"):
+            self.assertIn(sym, ai_views_js)
+        self.assertIn("_refreshOfflineCityLabels", app_js)
+
+    def test_lot1_security_amd_hardware_and_failed_zip_preservation(self):
+        import database
+        import gallery_router
+        import libraries_router
+        import library_manager
+        import pipeline_runner
+        import search_map_router
+        import settings_manager
+        import fusion_takeout_complet as fusion
+
+        # 1. Hardware DirectML/AMD ne doit pas forcer torch_device='cuda'
+        fake_ort = types.SimpleNamespace(get_available_providers=lambda: ["DmlExecutionProvider", "CPUExecutionProvider"])
+        with patch.dict(sys.modules, {"onnxruntime": fake_ort}), \
+             patch.object(settings_manager, "load_settings", return_value={"gpu_mode": "amd"}):
+            hw = settings_manager.get_hardware_runtime_config()
+            self.assertEqual(hw["onnx_providers"], ["ROCMExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider"])
+            self.assertEqual(hw["torch_device"], "cpu")
+        with patch.dict(sys.modules, {"onnxruntime": fake_ort}), \
+             patch.object(settings_manager, "load_settings", return_value={"gpu_mode": "directml"}):
+            hw_dml = settings_manager.get_hardware_runtime_config()
+            self.assertEqual(hw_dml["torch_device"], "cpu")
+
+        # 2. resolve_actual_path(..., restrict_to_library=True) bloque les fichiers hors bibliothèque
+        outside_dir = tempfile.TemporaryDirectory()
+        try:
+            outside_file = Path(outside_dir.name) / "secret.jpg"
+            outside_file.write_bytes(b"secret")
+            inside_file = self.dest_dir / "photo_ok.jpg"
+            inside_file.write_bytes(b"ok")
+            self.assertIsNone(database.resolve_actual_path(str(outside_file), restrict_to_library=True))
+            self.assertEqual(database.resolve_actual_path(str(inside_file), restrict_to_library=True), inside_file)
+            # Chemin court 3 segments sur Windows ne plante pas
+            self.assertIsNone(database.resolve_actual_path("C:\\x\\y.jpg", restrict_to_library=True))
+        finally:
+            outside_dir.cleanup()
+
+        # 3. Traversal album '..' refusé & suppression parent sans sous-albums compatible foreign_keys=ON
+        with self.assertRaises(HTTPException) as ctx_trav:
+            gallery_router.api_create_album(gallery_router.CreateAlbumPayload(name=".."))
+        self.assertEqual(ctx_trav.exception.status_code, 400)
+
+        p_res = gallery_router.api_create_album(gallery_router.CreateAlbumPayload(name="Voyages"))
+        c_res = gallery_router.api_create_album(
+            gallery_router.CreateAlbumPayload(name="Italie", parent_id=p_res["album"]["album_id"])
+        )
+        del_res = gallery_router.api_delete_album(
+            gallery_router.DeleteAlbumPayload(album_id=p_res["album"]["album_id"], delete_subalbums=False)
+        )
+        self.assertEqual(del_res["status"], "deleted")
+        conn = database.get_db()
+        try:
+            child = conn.execute(
+                "SELECT parent_id, full_path FROM albums WHERE album_id = ?",
+                (c_res["album"]["album_id"],),
+            ).fetchone()
+            self.assertIsNotNone(child)
+            self.assertIsNone(child["parent_id"])
+            self.assertEqual(child["full_path"], "Voyages/Italie")
+        finally:
+            conn.close()
+
+        # 4. Recherche OCR tolère les guillemets bruts sans crash FTS5
+        self.assertEqual(search_map_router.api_ocr_search(q='"')["results"], [])
+
+        # 5. api_select_library vide les caches et lève 404 si introuvable
+        fusion._DIR_JSON_CACHE["dummy"] = (1, [])
+        fusion._JSON_FIELDS_CACHE["dummy"] = (1, {})
+        cfg_file = self.cfg_dir / "libraries_config.json"
+        with patch.object(library_manager, "CONFIG_FILE", cfg_file), \
+             patch.object(library_manager, "LEGACY_CONFIG_FILE", self.cfg_dir / "legacy.json"), \
+             patch.object(libraries_router, "notify_unadded_source_files"):
+            library_manager.save_libraries({
+                "active_library": "TestLib",
+                "libraries": {
+                    "TestLib": {"name": "TestLib", "dest_dir": str(self.dest_dir), "db_path": str(self.db_path), "source_paths": []}
+                },
+            })
+            with self.assertRaises(HTTPException) as ctx_404:
+                libraries_router.api_select_library({"name": "Inexistante"})
+            self.assertEqual(ctx_404.exception.status_code, 404)
+            libraries_router.api_select_library({"name": "TestLib"})
+            self.assertEqual(len(fusion._DIR_JSON_CACHE), 0)
+            self.assertEqual(len(fusion._JSON_FIELDS_CACHE), 0)
+
+        # 6. Un .zip corrompu n'est ni marqué DONE ni supprimé même si delete_zips_progressively=True
+        z_dir = self.tmp_path / "zips"
+        z_dir.mkdir(parents=True, exist_ok=True)
+        bad_zip = z_dir / "corrupt.zip"
+        bad_zip.write_bytes(b"NOT_A_VALID_ZIP_ARCHIVE")
+        lib_dict = {
+            "name": "ZipLib",
+            "source_type": "TAKEOUT_ZIPS",
+            "source_paths": [str(bad_zip)],
+            "db_path": str(self.db_path),
+            "dest_dir": str(self.dest_dir),
+            "is_takeout": True,
+            "options": {"delete_zips_progressively": True, "fix_takeout_json_metadata": False},
+        }
+        pipeline_runner.STATE.stop_requested = False
+        pipeline_runner.STATE.cancel_requested = False
+        pipeline_runner.run_step_ingestion(lib_dict)
+        self.assertTrue(bad_zip.exists())
+        conn = database.get_db()
+        try:
+            row_z = conn.execute("SELECT status FROM extracted_zips WHERE zip_path = ?", (str(bad_zip),)).fetchone()
+            self.assertIsNone(row_z)
+        finally:
+            conn.close()
+
+    def test_lot2_engines_atomic_transfer_unicode_thumbs_and_media_editor(self):
+        import numpy as np
+        from PIL import Image
+        import database
+        import deduplicateur as dedup
+        import fusion_takeout_complet as fusion
+        import indexeur_visages as fv
+        import media_editor
+
+        # 1. atomic_transfer évite les collisions et préserve existants
+        src1 = self.tmp_path / "src_a.jpg"
+        src2 = self.tmp_path / "src_b.jpg"
+        src1.write_bytes(b"first-content")
+        src2.write_bytes(b"second-content")
+        t_dir = self.dest_dir / "2024" / "Janvier"
+        out1 = fusion.atomic_transfer(src1, t_dir, "2024-01-01_12-00-00_shot", ".jpg")
+        out2 = fusion.atomic_transfer(src2, t_dir, "2024-01-01_12-00-00_shot", ".jpg")
+        self.assertNotEqual(out1, out2)
+        self.assertEqual(out1.read_bytes(), b"first-content")
+        self.assertEqual(out2.read_bytes(), b"second-content")
+
+        # 2. save_face_thumbnail supporte un chemin Unicode explicite + run_face_clustering tolère dimensions mixtes
+        u_thumbs = self.tmp_path / "Miniatures_Été_Café"
+        img_bgr = np.zeros((120, 120, 3), dtype=np.uint8)
+        thumb_str = fv.save_face_thumbnail(img_bgr, [20, 20, 80, 80], "u_test_1", thumbs_dir=u_thumbs)
+        self.assertTrue(Path(thumb_str).exists())
+        self.assertEqual(Path(thumb_str).parent, u_thumbs)
+
+        conn = database.get_db()
+        try:
+            fv.init_face_tables(conn)
+            v512_a = np.ones(512, dtype=np.float32); v512_a /= np.linalg.norm(v512_a)
+            v512_b = np.ones(512, dtype=np.float32); v512_b /= np.linalg.norm(v512_b)
+            v128_odd = np.ones(128, dtype=np.float32); v128_odd /= np.linalg.norm(v128_odd)
+            conn.execute("INSERT INTO faces (source_path, dest_path, timestamp, bbox, det_score, embedding) VALUES ('a.jpg','da.jpg',100,'0,0,10,10',0.9,?)", (v512_a.tobytes(),))
+            conn.execute("INSERT INTO faces (source_path, dest_path, timestamp, bbox, det_score, embedding) VALUES ('b.jpg','db.jpg',101,'0,0,10,10',0.9,?)", (v512_b.tobytes(),))
+            conn.execute("INSERT INTO faces (source_path, dest_path, timestamp, bbox, det_score, embedding) VALUES ('c.jpg','dc.jpg',102,'0,0,10,10',0.9,?)", (v128_odd.tobytes(),))
+            conn.commit()
+            fv.run_face_clustering(conn)
+        finally:
+            conn.close()
+
+        # 3. deduplicateur accepte quarantine_dir explicite et loser sans fichier disque
+        q_custom = self.tmp_path / "CustomQuarantine"
+        conn = database.get_db()
+        try:
+            dedup.upgrade_db(conn)
+            win_f = self.dest_dir / "w_ok.jpg"
+            win_f.write_bytes(b"w")
+            conn.execute("INSERT INTO processed_files (source_path, dest_path, status, blake3_hash) VALUES ('w_ok', ?, 'ok', 'h_x')", (str(win_f),))
+            conn.execute("INSERT INTO processed_files (source_path, dest_path, status, blake3_hash) VALUES ('l_miss', NULL, 'ok', 'h_x')")
+            conn.commit()
+            dedup.merge_metadata_and_clean(
+                conn,
+                {"source_path": "w_ok", "dest_path": str(win_f), "is_favorite": 0, "album_name": ""},
+                [{"source_path": "l_miss", "dest_path": None, "is_favorite": 1, "album_name": "Vac", "dup_type": "BLAKE3"}],
+                quarantine_dir=q_custom,
+            )
+            conn.commit()
+            self.assertTrue(q_custom.exists())
+        finally:
+            conn.close()
+
+        # 4. media_editor: escape FFmpeg drawtext, auto_orient EXIF & cache polices
+        escaped = media_editor._escape_ffmpeg_drawtext("100% d'or: C:\\test")
+        self.assertIn("\\%", escaped)
+        self.assertIn("\\:", escaped)
+        self.assertIn("\\\\", escaped)
+        self.assertIn("\u2019", escaped)
+
+        ex_img = Image.new("RGB", (60, 40), color=(20, 40, 60))
+        exif = ex_img.getexif()
+        exif[274] = 6
+        ex_path = self.dest_dir / "orient6.jpg"
+        ex_img.save(ex_path, exif=exif.tobytes())
+        with patch.object(media_editor, "preserve_metadata_and_time") as mock_pres:
+            out_ed = media_editor.process_image_edits(ex_path, {"auto_orient": True}, overwrite=False)
+            self.assertTrue(out_ed.exists())
+            self.assertTrue(mock_pres.call_args.kwargs.get("reset_orientation"))
+
+        media_editor._FONTS_CACHE = None
+        f1 = media_editor.list_system_fonts()
+        f2 = media_editor.list_system_fonts()
+        self.assertIsNot(f1, f2)
+        self.assertEqual(len(f1), len(f2))
+
+    def test_lot3_frontend_xss_and_lifecycle_guards(self):
+        js_dir = ROOT_DIR / "frontend" / "static" / "js"
+        app_js = _read_app_js_bundle()
+        gallery_js = _read_gallery_js_bundle()
+        ai_views_js = _read_ai_views_js_bundle()
+        libraries_js = (js_dir / "libraries.js").read_text(encoding="utf-8")
+        studio_js = _read_studio_js_bundle()
+        groups_js = (js_dir / "groups.js").read_text(encoding="utf-8")
+
+        for fn in ("function encodeSafeArg", "function thumbUrlWithVer", "function formatBytes", "_pipelinePollInFlight", "_lastPollNotifSig"):
+            self.assertIn(fn, app_js)
+        self.assertIn("layer.bindTooltip(escapeHtml(cname)", app_js)
+        self.assertIn("Aucun média trouvé pour « ${escapeHtml(q)} ».", app_js)
+
+        self.assertIn("if (lbMiniMap) {", gallery_js.split("function closeLightbox()", 1)[1].split("}", 1)[0] + "\n        lbMiniMap.remove();")
+        self.assertIn("data-trash-idx=\"${sortedIdx}\"", gallery_js)
+        self.assertIn("${_escTileText(f.name || 'Inconnu')}", gallery_js)
+
+        self.assertIn("let _worldMapLoadSeq = 0;", ai_views_js)
+        self.assertIn("layer.bindTooltip(escapeHtml(extra)", ai_views_js)
+
+        close_lib_body = libraries_js.split("function closeLibraryModal()", 1)[1].split("}", 1)[0]
+        self.assertIn("resetCreateLibraryIcon();", close_lib_body)
+
+        close_studio_body = studio_js.split("function closeStudioModal()", 1)[1].split("function studioRotate", 1)[0]
+        self.assertIn("_studioEraserReqSeq++;", close_studio_body)
+        self.assertIn("${escapeHtml(p.name)}", studio_js)
+        self.assertIn("finally {", studio_js.split("async function _extractStudioVideoFilmstrip", 1)[1].split("function _bindStudioVideoListeners", 1)[0])
+
+        self.assertIn("decodeURIComponent('${encJsName}')", groups_js)
+
+    def test_node_js_syntax_and_runtime_suite(self):
+        import shutil
+        import subprocess
+
+        node_bin = shutil.which("node")
+        if not node_bin:
+            win_node = Path(r"C:\Program Files\nodejs\node.exe")
+            if win_node.exists():
+                node_bin = str(win_node)
+        if not node_bin:
+            self.skipTest("Node.js non installé sur cette machine")
+
+        js_dir = ROOT_DIR / "frontend" / "static" / "js"
+        for js_file in sorted(js_dir.glob("*.js")):
+            chk = subprocess.run(
+                [node_bin, "--check", str(js_file)],
+                cwd=str(ROOT_DIR),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(chk.returncode, 0, msg=f"node --check a échoué pour {js_file.name}: {chk.stderr}")
+
+        test_mjs = ROOT_DIR / "tests" / "test_frontend_js.mjs"
+        res = subprocess.run(
+            [node_bin, "--test", str(test_mjs)],
+            cwd=str(ROOT_DIR),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(res.returncode, 0, msg=f"node --test a échoué:\n{res.stdout}\n{res.stderr}")
+
+    def test_improvements_media_kind_prewarm_stats_and_favicon(self):
+        from fastapi.testclient import TestClient
+        from PIL import Image
+        import database
+        import gallery_router
+        import media_thumbnails
+
+        # 1. Favicon & Tailwind précompilé servis en local sans compiler JS
+        client = TestClient(main.app)
+        fav_res = client.get("/favicon.ico")
+        self.assertEqual(fav_res.status_code, 200)
+        self.assertIn("image/svg+xml", fav_res.headers.get("content-type", ""))
+        tw_res = client.get("/static/css/tailwind.built.css")
+        self.assertEqual(tw_res.status_code, 200)
+        self.assertIn("--tw-", tw_res.text)
+        home_html = client.get("/").text
+        self.assertNotIn("/static/vendor/tailwindcss.js", home_html)
+        self.assertIn("/static/css/tailwind.built.css", home_html)
+
+        # 2. Colonnes indexées media_kind / file_ext + triggers + préchauffage miniatures + stats
+        p_jpg = self.dest_dir / "shot.jpg"
+        p_gif = self.dest_dir / "anim.gif"
+        Image.new("RGB", (120, 80), color=(30, 150, 90)).save(p_jpg, format="JPEG")
+        Image.new("RGB", (60, 60), color=(200, 60, 60)).save(p_gif, format="GIF")
+
+        conn = database.get_db()
+        try:
+            idx_names = {r[1] for r in conn.execute("PRAGMA index_list(processed_files)").fetchall()}
+            self.assertIn("idx_pf_kind", idx_names)
+            self.assertIn("idx_pf_ext", idx_names)
+
+            conn.execute(
+                "INSERT INTO processed_files (source_path, dest_path, status, timestamp, file_size, blur_score, suggested_rotation) VALUES ('s1.jpg', ?, 'ok', 1710000000, 1000, 10.0, 90)",
+                (str(p_jpg),),
+            )
+            conn.execute(
+                "INSERT INTO processed_files (source_path, dest_path, status, timestamp, file_size) VALUES ('s2.gif', ?, 'ok', 1710000100, 500)",
+                (str(p_gif),),
+            )
+            conn.execute(
+                "INSERT INTO processed_files (source_path, dest_path, status, timestamp, file_size, duration_sec) VALUES ('v1.mp4', ?, 'ok', 1710000200, 5000, 1.5)",
+                (str(self.dest_dir / "clip.mp4"),),
+            )
+            conn.commit()
+
+            rows = {
+                r["source_path"]: (r["file_ext"], r["media_kind"])
+                for r in conn.execute("SELECT source_path, file_ext, media_kind FROM processed_files").fetchall()
+            }
+            self.assertEqual(rows["s1.jpg"], (".jpg", "photo"))
+            self.assertEqual(rows["s2.gif"], (".gif", "anim_image"))
+            self.assertEqual(rows["v1.mp4"], (".mp4", "video"))
+
+            # Trigger AFTER UPDATE OF dest_path synchronise bien un renommage
+            p_png = self.dest_dir / "shot_renamed.png"
+            p_jpg.rename(p_png)
+            conn.execute("UPDATE processed_files SET dest_path = ? WHERE source_path = 's1.jpg'", (str(p_png),))
+            conn.commit()
+            upd = conn.execute("SELECT file_ext, media_kind FROM processed_files WHERE source_path = 's1.jpg'").fetchone()
+            self.assertEqual((upd["file_ext"], upd["media_kind"]), (".png", "photo"))
+        finally:
+            conn.close()
+
+        flt = gallery_router.api_gallery_filters()
+        self.assertEqual(flt["extensions"], [".gif", ".mp4", ".png"])
+        self.assertEqual(len(gallery_router.api_gallery_items(ext_filter=".png")["items"]), 1)
+        self.assertEqual(len(gallery_router.api_gallery_items(media_type="VIDEOS")["items"]), 1)
+        self.assertEqual(len(gallery_router.api_gallery_items(media_type="ANIMATED")["items"]), 1)
+
+        summary = gallery_router.api_tools_suggestions_summary()
+        self.assertEqual(summary["blurry_count"], 1)
+        self.assertEqual(summary["rotation_count"], 1)
+        self.assertEqual(summary["short_videos_count"], 1)
+
+        pre_res = client.post("/api/thumbs/prewarm?limit=10")
+        self.assertEqual(pre_res.status_code, 200)
+        pre_json = pre_res.json()
+        self.assertGreaterEqual(pre_json["generated"], 2)
+        cache_dir = self.dest_dir / "Phototo" / "data" / "thumbnails" / "cache"
+        self.assertTrue(any(cache_dir.glob("*.webp")))
+
+        st = client.get("/api/stats").json()
+        self.assertEqual(st["indexed"], 3)
+
+    def test_detailed_stats_cache_sse_and_suggestions_service(self):
+        import json
+        from PIL import Image
+        from fastapi.testclient import TestClient
+        import main
+        import media_thumbnails
+        import pipeline_runner
+        import stats_service
+        import suggestions_service
+
+        stats_service.invalidate_detailed_stats_cache()
+        p1 = self.dest_dir / "cache_1.jpg"
+        Image.new("RGB", (120, 90), color=(40, 80, 120)).save(p1, format="JPEG")
+        p2 = self.dest_dir / "cache_2.jpg"
+        Image.new("RGB", (160, 120), color=(90, 60, 40)).save(p2, format="JPEG")
+
+        with database.get_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO processed_files
+                (source_path, dest_path, status, file_size, timestamp, is_duplicate, is_trashed, media_kind, blur_score)
+                VALUES ('src_cache_1.jpg', ?, 'ok', ?, 1710000000, 0, 0, 'photo', 4.0)
+                """,
+                (str(p1), p1.stat().st_size),
+            )
+            conn.commit()
+
+            d1 = stats_service.compute_detailed_library_stats(conn)
+            self.assertEqual(d1["summary"]["total_files"], 1)
+            d1["summary"]["total_files"] = 999  # Vérifie que deepcopy protège le cache
+
+            with patch.object(stats_service, "_acc_period_bucket", side_effect=AssertionError("expected stats cache hit")):
+                d2 = stats_service.compute_detailed_library_stats(conn)
+            self.assertEqual(d2["summary"]["total_files"], 1)
+
+            conn.execute(
+                """
+                INSERT INTO processed_files
+                (source_path, dest_path, status, file_size, timestamp, is_duplicate, is_trashed, media_kind, blur_score)
+                VALUES ('src_cache_2.jpg', ?, 'ok', ?, 1710086400, 0, 0, 'photo', 80.0)
+                """,
+                (str(p2), p2.stat().st_size),
+            )
+            conn.commit()
+
+            d3 = stats_service.compute_detailed_library_stats(conn)
+            self.assertEqual(d3["summary"]["total_files"], 2)
+
+            summary = suggestions_service.compute_suggestions_summary(conn)
+            self.assertGreaterEqual(int(summary.get("blurry_count", 0)), 1)
+            details = suggestions_service.compute_suggestions_details(conn, kind="blurry", limit=10)
+            self.assertEqual(details.get("kind"), "blurry")
+            self.assertGreaterEqual(len(details.get("items", [])), 1)
+
+        prog = media_thumbnails.get_prewarm_progress()
+        self.assertFalse(prog["running"])
+        st_dict = pipeline_runner.STATE.to_dict()
+        self.assertIn("thumbs_prewarm", st_dict)
+        self.assertIn("checked", st_dict["thumbs_prewarm"])
+
+        client = TestClient(main.app)
+        prewarm_res = client.post("/api/thumbs/prewarm", params={"limit": 10})
+        self.assertEqual(prewarm_res.status_code, 200)
+        self.assertEqual(prewarm_res.json().get("checked"), 2)
+
+        import threading
+        system_router.clear_sse_shutdown()
+        sse_timer = threading.Timer(0.25, system_router.request_sse_shutdown)
+        sse_timer.daemon = True
+        sse_timer.start()
+        try:
+            resp = client.get("/api/pipeline/stream")
+        finally:
+            sse_timer.cancel()
+            system_router.clear_sse_shutdown()
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("text/event-stream", resp.headers.get("content-type", ""))
+        lines = resp.text.splitlines()
+        self.assertIn("retry: 3000", lines)
+        data_lines = [ln for ln in lines if ln.startswith("data: ")]
+        self.assertGreaterEqual(len(data_lines), 1)
+        sse_payload = json.loads(data_lines[0][6:])
+        self.assertIsInstance(sse_payload, dict)
+        self.assertIn("thumbs_prewarm", sse_payload)
+        self.assertIn("is_running", sse_payload)
+
+    def test_adaptive_hardware_tuning_profiles(self):
+        low = settings_manager.compute_adaptive_tuning(cpu_cores=4, ram_gb=8.0, mode="cpu", vram_gb=0.0, torch_cuda=False)
+        mid = settings_manager.compute_adaptive_tuning(cpu_cores=8, ram_gb=16.0, mode="cuda", vram_gb=6.0, torch_cuda=True)
+        high = settings_manager.compute_adaptive_tuning(cpu_cores=20, ram_gb=31.7, mode="cuda", vram_gb=12.0, torch_cuda=True)
+
+        self.assertEqual(low["zip_workers"], 2)
+        self.assertEqual(low["zip_buffer_bytes"], 512 * 1024)
+        self.assertEqual(low["clip_chunk_size"], 24)
+        self.assertEqual(low["db_batch_size"], 100)
+
+        self.assertEqual(mid["zip_workers"], 4)
+        self.assertEqual(mid["zip_buffer_bytes"], 2 * 1024 * 1024)
+        self.assertEqual(mid["clip_chunk_size"], 64)
+        self.assertEqual(mid["db_batch_size"], 200)
+
+        self.assertEqual(high["zip_workers"], 6)
+        self.assertEqual(high["zip_buffer_bytes"], 4 * 1024 * 1024)
+        self.assertEqual(high["io_workers"], 10)
+        self.assertEqual(high["hash_workers"], 16)
+        self.assertEqual(high["recommended_workers"], 14)
+        self.assertEqual(high["clip_chunk_size"], 128)
+        self.assertEqual(high["clip_encode_batch"], 192)
+        self.assertEqual(high["db_batch_size"], 300)
+        self.assertEqual(high["sqlite_cache_kb"], 131072)
+
+        hw = system_router.api_get_hardware(refresh=True)
+        self.assertIn("tuning", hw["hardware"])
+        self.assertIn("tuning", hw["runtime"])
+
+        eco = settings_manager.compute_adaptive_tuning(cpu_cores=20, ram_gb=31.7, mode="cuda", vram_gb=12.0, torch_cuda=True, performance_profile="eco")
+        max_p = settings_manager.compute_adaptive_tuning(cpu_cores=20, ram_gb=31.7, mode="cuda", vram_gb=12.0, torch_cuda=True, performance_profile="max")
+        self.assertLess(eco["io_workers"], high["io_workers"])
+        self.assertGreater(max_p["io_workers"], high["io_workers"])
+        self.assertEqual(max_p["performance_profile"], "max")
+
+    def test_activities_errors_endpoint_and_live_failed_files(self):
+        from fastapi.testclient import TestClient
+        import main
+        import pipeline_runner
+
+        with database.db_session() as conn:
+            conn.execute(
+                """
+                INSERT INTO processed_files
+                (source_path, dest_path, status, file_size, timestamp, is_duplicate, is_trashed)
+                VALUES
+                ('src_err_1.jpg', 'dest/err_1.jpg', 'error', 100, 1710000000, 0, 0),
+                ('src_nometa_1.jpg', 'dest/nometa_1.jpg', 'no_metadata', 100, 0, 0, 0)
+                """
+            )
+            conn.commit()
+
+        pipeline_runner.STATE.add_failed_file("live_bad.mp4", "Fichier corrompu")
+        try:
+            st = pipeline_runner.STATE.to_dict()
+            self.assertEqual(st["failed_count"], 1)
+            self.assertEqual(st["failed_files"][0]["name"], "live_bad.mp4")
+
+            client = TestClient(main.app)
+            bad_vid = self.dest_dir / "corrupt_moov.mp4"
+            bad_vid.write_bytes(b"not-a-valid-mp4-moov")
+            thumb_res = client.get("/thumb", params={"path": str(bad_vid)})
+            self.assertEqual(thumb_res.status_code, 200)
+            self.assertIn("image/svg+xml", thumb_res.headers.get("content-type", ""))
+
+            res = client.get("/api/activities/errors")
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertEqual(body["db_errors_total"], 1)
+            self.assertEqual(body["db_missing_meta_total"], 1)
+            self.assertEqual(len(body["live"]["failed_files"]), 1)
+            self.assertGreaterEqual(body["unreadable_media_total"], 1)
+            self.assertTrue(any(u["name"] == "corrupt_moov.mp4" for u in body["unreadable_media"]))
+
+            # Extraction ZIP avec chemin > 260 chars et nom réservé Windows (CON / NUL)
+            import zipfile
+            z_long = self.tmp_path / "long_reserved.zip"
+            long_album = "Album_" + ("x" * 160)
+            long_file = "IMG_" + ("a" * 140) + ".jpg.supplemental-metadata.json"
+            with zipfile.ZipFile(z_long, "w") as zf:
+                zf.writestr(f"Takeout/{long_album}/{long_file}", '{"title":"ok"}')
+                zf.writestr("Takeout/NUL/CON.jpg", b"fakejpg")
+            buf_dir = self.tmp_path / "zip_buf"
+            zpath, ok_z, cnt_z, msg_z = pipeline_runner.extract_zip_interruptible(
+                z_long, buf_dir, lambda *_: None
+            )
+            self.assertTrue(ok_z, msg=msg_z)
+            self.assertEqual(cnt_z, 2)
+            self.assertTrue((buf_dir / "Takeout" / "_NUL" / "_CON.jpg").exists())
+        finally:
+            with pipeline_runner.STATE._lock:
+                pipeline_runner.STATE.current_failed_files.clear()
+
+    def test_pipeline_state_live_heartbeat_phases_and_throttling(self):
+        import time as _time
+        import pipeline_runner
+
+        st = pipeline_runner.PipelineState()
+        st.set_task("CLIP", "Indexation IA CLIP en cours...")
+        d0 = st.to_dict()
+        self.assertGreater(d0["step_started_at"], 0)
+        self.assertGreater(d0["last_progress_at"], 0)
+        self.assertEqual(d0["current_item"], "")
+
+        st.set_phase("Chargement du modèle IA CLIP...", "Modèle vit-b-32")
+        d1 = st.to_dict()
+        self.assertEqual(d1["current_step"], "Chargement du modèle IA CLIP...")
+        self.assertEqual(d1["current_item"], "Modèle vit-b-32")
+
+        # Premiers éléments et fin toujours émis sans délai, puis throttle temporel entre deux appels rapprochés
+        self.assertTrue(st.should_emit_progress(1, 50, min_interval=0.5))
+        st.update_progress(1, 50, unit="médias/s", current_item="photo_001.jpg")
+        d2 = st.to_dict()
+        self.assertEqual(d2["processed_items"], 1)
+        self.assertEqual(d2["current_item"], "photo_001.jpg")
+        self.assertIn("médias/s", d2["speed_text"])
+
+        st.update_progress(6, 50, unit="médias/s", current_item="photo_006.jpg")
+        self.assertFalse(st.should_emit_progress(7, 50, min_interval=10.0))
+        self.assertTrue(st.should_emit_progress(50, 50, min_interval=10.0))
+        _time.sleep(0.02)
+        self.assertTrue(st.should_emit_progress(7, 50, min_interval=0.01))
+
+    def test_corrupted_trash_video_fail_marker_and_stats_cache(self):
+        from fastapi.testclient import TestClient
+        import main
+        import media_thumbnails
+        import stats_service
+        from library_manager import get_library_tech_dir
+
+        trash_dir = get_library_tech_dir(self.dest_dir, "corbeille")
+        trash_dir.mkdir(parents=True, exist_ok=True)
+        bad_trash_vid = trash_dir / "broken_trash.mp4"
+        bad_trash_vid.write_bytes(b"corrupt-mp4-partial")
+
+        thumb_p, hkey = media_thumbnails.ensure_thumbnail(bad_trash_vid, self.dest_dir)
+        self.assertIsNone(thumb_p)
+        # Ne doit pas sortir de la corbeille vers quarantaine/corrompus
+        self.assertTrue(bad_trash_vid.exists())
+        cache_dir = get_library_tech_dir(self.dest_dir, "data/thumbnails/cache")
+        self.assertTrue((cache_dir / f"{hkey}.fail").exists())
+
+        client = TestClient(main.app)
+        res = client.get("/thumb", params={"path": str(bad_trash_vid)})
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("image/svg+xml", res.headers.get("content-type", ""))
+        self.assertIn("max-age=3600", res.headers.get("cache-control", ""))
+
+        # Cache stats : hits identiques sans recalcul et invalidation sur insertion
+        stats_service.invalidate_detailed_stats_cache()
+        s1 = client.get("/api/stats").json()
+        s2 = client.get("/api/stats").json()
+        self.assertEqual(s1, s2)
+        with database.db_session() as conn:
+            conn.execute(
+                "INSERT INTO processed_files (source_path, dest_path, status, timestamp, file_size, is_favorite) VALUES (?, ?, 'ok', 1715000000, 1234, 1)",
+                (str(self.tmp_path / "stat_new.jpg"), str(self.dest_dir / "stat_new.jpg")),
+            )
+            conn.commit()
+        s3 = client.get("/api/stats").json()
+        self.assertEqual(s3["favorites"], s1["favorites"] + 1)
+
+        # Persistance SQLite des fichiers corrompus (même après vidage RAM) + action ignorer
+        with media_thumbnails._FAILED_THUMBS_LOCK:
+            media_thumbnails._FAILED_THUMBS.clear()
+        err_after_clear = client.get("/api/activities/errors").json()
+        self.assertTrue(any(u["name"] == "broken_trash.mp4" for u in err_after_clear["unreadable_media"]))
+        ign_res = client.post("/api/activities/corrupted/action", json={"action": "ignore", "path": str(bad_trash_vid)})
+        self.assertEqual(ign_res.status_code, 200)
+        err_after_ign = client.get("/api/activities/errors").json()
+        self.assertFalse(any(u["name"] == "broken_trash.mp4" for u in err_after_ign["unreadable_media"]))
+
+    def test_lot1_security_hardening_csrf_media_traversal_and_sanitization(self):
+        from fastapi.testclient import TestClient
+        import main
+        import media_editor
+        import sync_visages_exif
+
+        client = TestClient(main.app)
+
+        # 1. /media et /thumb bloquent .db et .svg/.html et ajoutent nosniff
+        secret_svg = self.dest_dir / "xss.svg"
+        secret_svg.write_text("<svg onload='alert(1)'/>", encoding="utf-8")
+        r_db = client.get("/media", params={"path": str(self.db_path)})
+        self.assertEqual(r_db.status_code, 200)
+        self.assertIn("image/svg+xml", r_db.headers.get("content-type", ""))
+        self.assertEqual(r_db.headers.get("x-content-type-options"), "nosniff")
+        r_svg = client.get("/media", params={"path": str(secret_svg)})
+        self.assertIn("Média absent", r_svg.text)
+        self.assertEqual(r_svg.headers.get("x-content-type-options"), "nosniff")
+
+        # 2. /api/media/open-external refuse tout script/exécutable
+        bad_bat = self.dest_dir / "danger.bat"
+        bad_bat.write_text("@echo off\n", encoding="utf-8")
+        r_open = client.post("/api/media/open-external", json={"path": str(bad_bat)})
+        self.assertEqual(r_open.status_code, 403)
+
+        # 3. Middleware CSRF bloque les requêtes cross-site / origine tierce
+        r_csrf = client.post("/api/stats", headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(r_csrf.status_code, 403)
+        r_orig = client.post("/api/libraries/delete", json={"name": "Inexistant"}, headers={"Origin": "https://evil.example"})
+        self.assertEqual(r_orig.status_code, 403)
+
+        # 4. Traversal '..' refusé par resolve_actual_path
+        outside = self.tmp_path / "outside_secret.jpg"
+        outside.write_bytes(b"secret")
+        self.assertIsNone(database.resolve_actual_path(f"a/../../{outside.name}", restrict_to_library=True))
+
+        # 5. Upload rejette les extensions non média
+        up_res = client.post("/api/import/upload_files", files={"files": ("payload.html", b"<script>1</script>", "text/html")})
+        self.assertEqual(up_res.status_code, 400)
+
+        # 6. Sanitisation ExifTool & FFmpeg drawtext/color
+        struct_s = sync_visages_exif.build_mwg_region_struct(100, 100, [{"name": "Ali\nce\r-exec=[]{}", "bbox": "0,0,10,10"}])
+        self.assertNotIn("\n", struct_s)
+        self.assertNotIn("\r", struct_s)
+        self.assertEqual(media_editor._sanitize_ffmpeg_color("#ff00aa", "#ffffff"), "#ff00aa")
+        self.assertEqual(media_editor._sanitize_ffmpeg_color("red;crop=1:1", "#ffffff"), "#ffffff")
+        esc_dt = media_editor._escape_ffmpeg_drawtext("hi\n;[,]=")
+        self.assertNotIn("\n", esc_dt)
+        self.assertIn("\\;", esc_dt)
+
+    def test_lot2_mih_similar_types_groupby_and_draft_perf(self):
+        from backend.engines import indexeur_similaires, suggestions_engine, deduplicateur
+        from backend.core import stats_service
+        from fastapi.testclient import TestClient
+        from PIL import Image
+
+        indexeur_similaires.invalidate_similar_cache()
+        conn = database.get_db()
+        try:
+            cur = conn.cursor()
+            # 1600 éléments pour déclencher la voie Multi-Index Hashing (> 1500) + 1 phash invalide >64 bits
+            rows = []
+            for idx in range(1600):
+                # Séquence de Weyl 64-bit à forte dispersion (distance Hamming ~32 bits)
+                val = ((idx + 1) * 0x9E3779B97F4A7C15) & ((1 << 64) - 1)
+                if idx == 42:
+                    h_hex = f"{0xAAAABBBBCCCCDDDD:016x}"
+                elif idx == 1200:
+                    # Distance de Hamming = 3 par rapport à idx=42
+                    h_hex = f"{(0xAAAABBBBCCCCDDDD ^ 0b101001):016x}"
+                else:
+                    h_hex = f"{val:016x}"
+                rows.append((f"src/s_{idx}.jpg", f"Organisés/2024/s_{idx}.jpg", "DONE", 1700000000 + idx, 1000 + idx, ".jpg", "photo", 0, h_hex))
+            rows.append(("src/bad_phash.jpg", "Organisés/2024/bad_phash.jpg", "DONE", 1700009999, 500, ".jpg", "photo", 0, "ffffffffffffffff00"))
+            cur.executemany(
+                """
+                INSERT OR REPLACE INTO processed_files
+                    (source_path, dest_path, status, timestamp, file_size, file_ext, media_kind, is_animated, phash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            cur.execute(
+                """
+                INSERT OR REPLACE INTO processed_files
+                    (source_path, dest_path, status, timestamp, file_size, file_ext, media_kind, is_animated)
+                VALUES ('src/v1.mp4', 'Organisés/2024/v1.mp4', 'DONE', 1700002000, 2000, '.mp4', 'video', 0),
+                       ('src/sc1.png', 'Organisés/2024/screenshot_01.png', 'DONE', 1700002001, 1500, '.png', 'photo', 0)
+                """
+            )
+            conn.commit()
+            groups = indexeur_similaires.find_similar_groups(conn, max_dist=8, limit_groups=50)
+            matched = [g for g in groups if {it["source_path"] for it in g} >= {"src/s_42.jpg", "src/s_1200.jpg"}]
+            self.assertEqual(len(matched), 1)
+        finally:
+            conn.close()
+
+        client = TestClient(api_routes.app)
+        ts_res = client.get("/api/types/summary")
+        self.assertEqual(ts_res.status_code, 200)
+        cats = ts_res.json().get("categories", {})
+        self.assertGreaterEqual(cats.get("PHOTOS", {}).get("count", 0), 1600)
+        self.assertGreaterEqual(cats.get("VIDEOS", {}).get("count", 0), 1)
+        self.assertGreaterEqual(cats.get("SCREENSHOTS", {}).get("count", 0), 1)
+
+        # Stats file-sig O(1) cache hit + JPEG draft decode + dedup non-BLOB query
+        st_conn = database.get_db()
+        try:
+            s1 = stats_service.compute_library_stats(st_conn)
+            s2 = stats_service.compute_library_stats(st_conn)
+            self.assertEqual(s1, s2)
+        finally:
+            st_conn.close()
+        api_s1 = client.get("/api/stats")
+        api_s2 = client.get("/api/stats")
+        self.assertEqual(api_s1.status_code, 200)
+        self.assertEqual(api_s1.json(), api_s2.json())
+
+        jpg_p = self.tmp_path / "draft_test.jpg"
+        Image.new("RGB", (640, 480), color=(120, 80, 40)).save(jpg_p, format="JPEG")
+        blur, exp = suggestions_engine.compute_blur_and_exposure(jpg_p)
+        self.assertIsNotNone(blur)
+        self.assertIsNotNone(exp)
+
+        conn2 = database.get_db()
+        try:
+            cur2 = conn2.cursor()
+            cur2.execute(
+                """
+                INSERT OR REPLACE INTO processed_files
+                    (source_path, dest_path, status, timestamp, file_size, blake3_hash, clip_embedding)
+                VALUES ('src/d1.jpg', 'Organisés/d1.jpg', 'DONE', 1, 100, 'b3same', X'01020304'),
+                       ('src/d2.jpg', 'Organisés/d2.jpg', 'DONE', 2, 100, 'b3same', X'05060708')
+                """
+            )
+            conn2.commit()
+            dups = deduplicateur.find_exact_duplicate_groups(conn2)
+            self.assertTrue(len(dups) >= 1)
+            self.assertNotIn("clip_embedding", dups[0]["master"])
+        finally:
+            conn2.close()
+
+    def test_lot3_reliability_cache_reset_atomicity_and_non_quarantine_thumb(self):
+        from fastapi.testclient import TestClient
+        import main
+        import media_thumbnails
+        import prompt_translator
+        import pipeline_runner
+        import stats_service
+        import fusion_takeout_complet
+        import indexeur_similaires
+
+        # 1. GET /thumb ne doit jamais déplacer un média non-corbeille vers quarantaine/corrompus
+        bad_vid = self.dest_dir / "2024" / "bad_clip.mp4"
+        bad_vid.parent.mkdir(parents=True, exist_ok=True)
+        bad_vid.write_bytes(b"broken-mp4")
+        thumb_p, hkey = media_thumbnails.ensure_thumbnail(bad_vid, self.dest_dir)
+        self.assertIsNone(thumb_p)
+        self.assertTrue(bad_vid.exists(), "GET /thumb ne doit pas déplacer le fichier hors de la bibliothèque")
+
+        # 2. save_batch_to_db préserve les colonnes IA/empreintes lors d'une ré-importation (ON CONFLICT DO UPDATE)
+        conn = database.get_db()
+        try:
+            src_k = str(self.tmp_path / "upsert_src.jpg")
+            dst_k = str(self.dest_dir / "2024" / "upsert.jpg")
+            conn.execute(
+                """
+                INSERT INTO processed_files
+                    (source_path, dest_path, status, timestamp, blake3_hash, clip_scanned, faces_scanned)
+                VALUES (?, ?, 'DONE', 1000, 'keep_b3', 1, 1)
+                """,
+                (src_k, dst_k),
+            )
+            conn.commit()
+            fusion_takeout_complet.save_batch_to_db(
+                conn,
+                [(src_k, dst_k, dst_k, "DONE", 2000, None, 1, 0, 0, "Vacances", None, None, 4321, 0.0, None)],
+            )
+            row = conn.execute(
+                "SELECT blake3_hash, clip_scanned, faces_scanned, is_favorite, album_name FROM processed_files WHERE source_path = ?",
+                (src_k,),
+            ).fetchone()
+            self.assertEqual(row["blake3_hash"], "keep_b3")
+            self.assertEqual(row["clip_scanned"], 1)
+            self.assertEqual(row["faces_scanned"], 1)
+            self.assertEqual(row["is_favorite"], 1)
+            self.assertEqual(row["album_name"], "Vacances")
+        finally:
+            conn.close()
+
+        # 3. Changement de bibliothèque invalide tous les caches backend et remet STATE à zéro
+        import library_manager
+        library_manager.register_library("TestSwitchLib", "LOCAL_FOLDERS", [str(self.dest_dir)], str(self.dest_dir), {})
+        client = TestClient(main.app)
+        pipeline_runner.STATE.add_missing_meta_file("stale/file.jpg")
+        with media_thumbnails._FAILED_THUMBS_LOCK:
+            media_thumbnails._FAILED_THUMBS["stale"] = {"name": "stale"}
+        st_conn = database.get_db()
+        try:
+            self.assertIsNotNone(stats_service.compute_library_stats(st_conn))
+        finally:
+            st_conn.close()
+        r_sel = client.post("/api/libraries/select", json={"name": "TestSwitchLib"})
+        self.assertEqual(r_sel.status_code, 200)
+        self.assertEqual(len(pipeline_runner.STATE.missing_meta_files), 0)
+        with media_thumbnails._FAILED_THUMBS_LOCK:
+            self.assertEqual(len(media_thumbnails._FAILED_THUMBS), 0)
+        with indexeur_similaires._SIMILAR_CACHE_LOCK:
+            self.assertEqual(len(indexeur_similaires._SIMILAR_GROUPS_CACHE), 0)
+
+        # 4. Cache LRU borné sur prompt_translator
+        prompt_translator._FR_EN_CACHE.clear()
+        self.assertEqual(prompt_translator.translate_fr_to_en("plage soleil", allow_online=False), "beach sun")
+        self.assertLessEqual(len(prompt_translator._FR_EN_CACHE), prompt_translator._FR_EN_CACHE_MAX)
+
+    def test_lot_b_security_merge_faces_zip_and_studio_integrity(self):
+        import sqlite3
+        import numpy as np
+        from PIL import Image
+        from fastapi.testclient import TestClient
+        import library_manager
+        import pipeline_runner
+        import indexeur_visages as faces_ai
+        import database
+
+        client = TestClient(main.app)
+
+        # 1. CSRF / DNS Rebinding & POST /api/dialog/browse
+        r_dns = client.get("/api/stats", headers={"Host": "evil.rebind.example"})
+        self.assertEqual(r_dns.status_code, 403)
+        r_get_dlg = client.get("/api/dialog/browse")
+        self.assertEqual(r_get_dlg.status_code, 405)
+
+        # 2. Batch action inconnue -> HTTP 400
+        r_bad_act = client.post("/api/gallery/batch_action", json={"source_paths": ["x.jpg"], "action": "ADD_TO_ALBUM", "album_name": "Vac"})
+        self.assertEqual(r_bad_act.status_code, 400)
+
+        # 3. _sanitize_zip_member_parts préserve l'extension finale et sidecar .json malgré des points initiaux
+        parts_jpg = pipeline_runner._sanitize_zip_member_parts("Takeout/Google Photos/2023.07.14." + ("X" * 230) + ".jpg")
+        self.assertTrue(parts_jpg[-1].endswith(".jpg"))
+        self.assertLessEqual(len(parts_jpg[-1]), 220)
+        parts_json = pipeline_runner._sanitize_zip_member_parts("Takeout/Google Photos/2023.07.14." + ("Y" * 220) + ".jpg.supplemental-metadata.json")
+        self.assertTrue(parts_json[-1].endswith(".jpg.supplemental-metadata.json"))
+        self.assertLessEqual(len(parts_json[-1]), 220)
+
+        # 4. resolve_actual_path trouve la copie déplacée dans dest_dir même si un vieux fichier hors bibliothèque existe encore
+        outside_p = self.tmp_path / "outside_legacy" / "2023" / "01 - Janvier" / "pic.jpg"
+        outside_p.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (20, 20), "red").save(outside_p)
+        inside_p = self.dest_dir / "2023" / "01 - Janvier" / "pic.jpg"
+        inside_p.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (20, 20), "blue").save(inside_p)
+        resolved_in = database.resolve_actual_path(str(outside_p), restrict_to_library=True)
+        self.assertIsNotNone(resolved_in)
+        self.assertEqual(resolved_in.resolve(), inside_p.resolve())
+
+        # 5. run_face_clustering ne fusionne pas deux personnes nommées distinctes & préserve cover_face_id
+        conn = database.get_db()
+        try:
+            v_alice = np.ones(16, dtype=np.float32)
+            v_alice /= np.linalg.norm(v_alice)
+            v_bob = np.ones(16, dtype=np.float32)
+            v_bob += 0.01
+            v_bob /= np.linalg.norm(v_bob)
+            conn.execute("INSERT INTO persons (person_id, name, cover_face_id, face_count) VALUES (1, 'Alice', 1, 2), (2, 'Bob', 3, 2)")
+            for fid, pid, vec in [(1, 1, v_alice), (2, 1, v_alice), (3, 2, v_bob), (4, 2, v_bob)]:
+                conn.execute(
+                    "INSERT INTO faces (face_id, source_path, dest_path, timestamp, bbox, det_score, embedding, person_id) VALUES (?, ?, ?, 1700000000, '0,0,50,50', 0.99, ?, ?)",
+                    (fid, f"src_{fid}.jpg", f"dst_{fid}.jpg", vec.tobytes(), pid),
+                )
+            conn.commit()
+            faces_ai.run_face_clustering(conn)
+            p_rows = {r["person_id"]: r for r in conn.execute("SELECT person_id, name, cover_face_id FROM persons").fetchall()}
+            self.assertEqual(p_rows[1]["name"], "Alice")
+            self.assertEqual(p_rows[2]["name"], "Bob")
+            self.assertEqual(p_rows[1]["cover_face_id"], 1)
+            self.assertEqual(p_rows[2]["cover_face_id"], 3)
+        finally:
+            conn.close()
+
+        # 6. /api/libraries/merge migre persons, faces, albums, smart_categories, custom_groups, corrupted_files
+        lib_a_dest = self.tmp_path / "lib_a_dest"
+        lib_b_dest = self.tmp_path / "lib_b_dest"
+        lib_a_dest.mkdir(parents=True, exist_ok=True)
+        lib_b_dest.mkdir(parents=True, exist_ok=True)
+        lib_a = library_manager.register_library("LibSrc", "LOCAL_FOLDERS", [str(lib_a_dest)], str(lib_a_dest), {})
+        lib_b = library_manager.register_library("LibDst", "LOCAL_FOLDERS", [str(lib_b_dest)], str(lib_b_dest), {})
+        lib_a_db = Path(lib_a["db_path"])
+        lib_b_db = Path(lib_b["db_path"])
+        c_a = sqlite3.connect(lib_a_db)
+        c_a.row_factory = sqlite3.Row
+        try:
+            import fusion_takeout_complet as fusion
+            import indexeur_ocr as ocr_ai
+            fusion.init_db(lib_a_db).close()
+            c_init_a = sqlite3.connect(lib_a_db)
+            faces_ai.init_face_tables(c_init_a)
+            ocr_ai.init_ocr_tables(c_init_a)
+            c_init_a.execute("CREATE TABLE IF NOT EXISTS albums (album_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, full_path TEXT NOT NULL UNIQUE, parent_id INTEGER, cover_path TEXT, source_dir TEXT DEFAULT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
+            c_init_a.execute("CREATE TABLE IF NOT EXISTS smart_categories (category_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, prompt TEXT NOT NULL, prompt_en TEXT, source TEXT DEFAULT 'MANUAL', parent_id INTEGER DEFAULT NULL, sort_order INTEGER DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
+            c_init_a.execute("CREATE TABLE IF NOT EXISTS media_categories (source_path TEXT NOT NULL, category_id INTEGER NOT NULL, assigned_by TEXT DEFAULT 'MANUAL', score REAL DEFAULT 1.0, PRIMARY KEY (source_path, category_id))")
+            c_init_a.execute("CREATE TABLE IF NOT EXISTS custom_groups (group_id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, name TEXT NOT NULL, color TEXT DEFAULT '', sort_order INTEGER DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE(scope, name))")
+            c_init_a.execute("CREATE TABLE IF NOT EXISTS custom_group_items (group_id INTEGER NOT NULL, item_key TEXT NOT NULL, added_at DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (group_id, item_key))")
+            c_init_a.execute("INSERT INTO processed_files (source_path, dest_path, status, timestamp) VALUES ('s_merge.jpg', 'd_merge.jpg', 'ok', 1700000100)")
+            c_init_a.execute("INSERT INTO persons (person_id, name, cover_face_id, face_count) VALUES (10, 'Claire', 20, 1)")
+            c_init_a.execute("INSERT INTO faces (face_id, source_path, dest_path, timestamp, bbox, det_score, person_id) VALUES (20, 's_merge.jpg', 'd_merge.jpg', 1700000100, '0,0,10,10', 0.9, 10)")
+            c_init_a.execute("INSERT INTO albums (name, full_path, cover_path) VALUES ('Trip', 'Trip', 'd_merge.jpg')")
+            c_init_a.execute("INSERT INTO smart_categories (category_id, name, prompt, source) VALUES (5, 'Montagne', 'montagne', 'MANUAL')")
+            c_init_a.execute("INSERT INTO media_categories (source_path, category_id) VALUES ('s_merge.jpg', 5)")
+            c_init_a.execute("INSERT INTO custom_groups (group_id, scope, name) VALUES (7, 'GALLERY', 'FavorisVac')")
+            c_init_a.execute("INSERT INTO custom_group_items (group_id, item_key) VALUES (7, 's_merge.jpg')")
+            c_init_a.commit()
+            c_init_a.close()
+        finally:
+            c_a.close()
+        r_merge = client.post("/api/libraries/merge", json={"source_lib_name": "LibSrc", "target_lib_name": "LibDst", "fast_merge": True})
+        self.assertEqual(r_merge.status_code, 200)
+        c_b = sqlite3.connect(lib_b_db)
+        c_b.row_factory = sqlite3.Row
+        try:
+            self.assertEqual(c_b.execute("SELECT COUNT(*) FROM processed_files WHERE source_path='s_merge.jpg'").fetchone()[0], 1)
+            self.assertEqual(c_b.execute("SELECT COUNT(*) FROM persons WHERE name='Claire'").fetchone()[0], 1)
+            self.assertEqual(c_b.execute("SELECT COUNT(*) FROM albums WHERE full_path='Trip'").fetchone()[0], 1)
+            self.assertEqual(c_b.execute("SELECT COUNT(*) FROM media_categories WHERE source_path='s_merge.jpg'").fetchone()[0], 1)
+            self.assertEqual(c_b.execute("SELECT COUNT(*) FROM custom_group_items WHERE item_key='s_merge.jpg'").fetchone()[0], 1)
+        finally:
+            c_b.close()
+
+    def test_ten_features_heic_truncated_video_takeout_modes_categories_and_albums(self):
+        import io
+        import json
+        from PIL import Image
+        import pipeline_runner
+        import media_frames
+        import media_thumbnails
+        import fusion_takeout_complet as fusion
+        import metadata_studio_router
+        from fastapi import UploadFile
+
+        # 1. Task labels active text ne contient plus "en cours"
+        for code, (title, _) in pipeline_runner.TASK_REGISTRY.items():
+            self.assertNotIn("en cours", title.lower(), f"TASK_REGISTRY[{code}] contains 'en cours': {title}")
+
+        # 2. Options en ligne désactivées par défaut (100 % hors-ligne)
+        defaults = settings_manager.load_settings()
+        self.assertFalse(defaults["online_map_enabled"])
+        self.assertFalse(defaults["online_translate_enabled"])
+        self.assertFalse(defaults["online_updates_enabled"])
+        self.assertEqual(defaults["takeout_default_album_copy_mode"], "ALBUMS_ONLY")
+
+        # 3. Takeout copy modes (ALBUMS_ONLY / YEAR_ONLY / BOTH)
+        src_dir = self.tmp_path / "takeout_src" / "Albums" / "Vacances"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        for idx, (mode, expected_year_exists, expected_album_exists) in enumerate([
+            ("ALBUMS_ONLY", False, True),
+            ("YEAR_ONLY", True, False),
+            ("BOTH", True, True),
+        ], start=1):
+            sub_dest = self.tmp_path / f"tk_dest_{mode}"
+            sub_dest.mkdir(parents=True, exist_ok=True)
+            im_src = src_dir / f"pic_{idx}.jpg"
+            Image.new("RGB", (64, 64), (10 * idx, 80, 120)).save(im_src, "JPEG")
+            json_p = src_dir / f"pic_{idx}.jpg.supplemental-metadata.json"
+            json_p.write_text(json.dumps({"photoTakenTime": {"timestamp": "1700000000"}}), encoding="utf-8")
+            with patch.object(fusion, "_ensure_worker_et", return_value=MagicMock()), patch.object(
+                fusion, "write_tags_resilient", return_value=(True, None)
+            ):
+                fusion.init_worker(
+                    dest_dir_str=str(sub_dest), is_takeout=True, organize=True,
+                    keep_structure=True, wrap_google_album=False, fix_metadata=True,
+                    takeout_roots=[str(self.tmp_path / "takeout_src")], album_copy_mode=mode,
+                )
+                res = fusion.process_single_file((str(im_src), str(json_p), {"albums": ["Vacances"]}))
+            self.assertIn(res[3], ("json_matched", "ok", "exif_fallback", "no_metadata"))
+            year_matches = list((sub_dest / "2023").rglob(f"*pic_{idx}*.jpg")) if (sub_dest / "2023").exists() else []
+            alb_matches = list((sub_dest / "Albums" / "Vacances").rglob(f"*pic_{idx}*.jpg")) if (sub_dest / "Albums" / "Vacances").exists() else []
+            self.assertEqual(bool(year_matches), expected_year_exists, f"Mode {mode} year_matches={year_matches}")
+            self.assertEqual(bool(alb_matches), expected_album_exists, f"Mode {mode} alb_matches={alb_matches}")
+
+        # 4. HEIC decoding via FFmpeg fallback + clearing stale false-positive corruption + /media?preview=1
+        heic_p = self.dest_dir / "photo_iphone.heic"
+        heic_p.write_bytes(b"\x00\x00\x00\x18ftypheicfake")
+        png_buf = io.BytesIO()
+        Image.new("RGB", (80, 60), (200, 100, 50)).save(png_buf, format="PNG")
+        database.record_corrupted_file(str(heic_p), "cannot identify image file", "photo")
+        fake_proc = MagicMock(returncode=0, stdout=png_buf.getvalue(), stderr=b"")
+        mf_mods = [m for k, m in sys.modules.items() if k in ("media_frames", "engines.media_frames", "backend.engines.media_frames") and m is not None]
+        with patch("subprocess.run", return_value=fake_proc):
+            patch_finders = [patch.object(m, "_find_ffmpeg_binary", return_value="ffmpeg") for m in mf_mods]
+            for pf in patch_finders:
+                pf.start()
+            try:
+                with media_frames.open_image_any(heic_p) as decoded_heic:
+                    self.assertEqual(decoded_heic.size, (80, 60))
+                thumb_p, _ = media_thumbnails.ensure_thumbnail(heic_p, self.dest_dir)
+                self.assertIsNotNone(thumb_p)
+                self.assertTrue(thumb_p.is_file())
+                conn_c = database.get_db()
+                try:
+                    corr_left = conn_c.execute("SELECT COUNT(*) FROM corrupted_files WHERE path = ?", (str(heic_p),)).fetchone()[0]
+                    self.assertEqual(corr_left, 0)
+                finally:
+                    conn_c.close()
+                prev_resp = system_router.serve_media(path=str(heic_p), preview=1)
+                self.assertEqual(prev_resp.media_type, "image/jpeg")
+            finally:
+                for pf in patch_finders:
+                    pf.stop()
+
+        # 5. Vidéo tronquée : échoue check_video_integrity -> marquée corrompue sans miniature valide
+        trunc_vid = self.dest_dir / "truncated.mp4"
+        trunc_vid.write_bytes(b"\x00\x00\x00\x18ftypmp42partial")
+        with patch.object(media_frames, "check_video_integrity", return_value=(False, "Vidéo tronquée: Invalid NAL unit size / partial file")):
+            t_vid_thumb, _ = media_thumbnails.ensure_thumbnail(trunc_vid, self.dest_dir)
+            self.assertIsNone(t_vid_thumb)
+            conn_v = database.get_db()
+            try:
+                v_row = conn_v.execute("SELECT reason FROM corrupted_files WHERE path = ?", (str(trunc_vid),)).fetchone()
+                self.assertIsNotNone(v_row)
+                self.assertIn("tronqu", v_row["reason"].lower())
+            finally:
+                conn_v.close()
+
+        # 6. Catégories hiérarchiques : 10 principales + sous-catégories
+        cats_data = gallery_router.api_categories_list()
+        parent_cats = [c for c in cats_data["categories"] if c.get("parent_id") is None]
+        self.assertGreaterEqual(len(parent_cats), 10)
+        docs_parent = next(c for c in parent_cats if c["name"] == "Documents & Textes")
+        doc_subs = [c for c in cats_data["categories"] if c.get("parent_id") == docs_parent["category_id"]]
+        self.assertEqual({c["name"] for c in doc_subs}, {"Captures d'écran", "Reçus", "Cartes d'identité", "Notes"})
+
+        # 7. Albums améliorés (couverture externe, ordre perso, personnes auto, membership sync, zip download)
+        p1 = self.dest_dir / "alb_p1.jpg"
+        p2 = self.dest_dir / "alb_p2.jpg"
+        Image.new("RGB", (60, 60), (20, 40, 200)).save(p1, "JPEG")
+        Image.new("RGB", (60, 60), (200, 40, 20)).save(p2, "JPEG")
+        conn_a = database.get_db()
+        try:
+            conn_a.execute("INSERT INTO processed_files (source_path, dest_path, status, timestamp, is_duplicate, is_trashed) VALUES ('sp_a1', ?, 'ok', 1700000100, 0, 0)", (str(p1),))
+            conn_a.execute("INSERT INTO processed_files (source_path, dest_path, status, timestamp, is_duplicate, is_trashed) VALUES ('sp_a2', ?, 'ok', 1700000200, 0, 0)", (str(p2),))
+            conn_a.execute("INSERT INTO persons (person_id, name, face_count) VALUES (77, 'ThomasTest', 1)")
+            conn_a.execute("INSERT INTO faces (face_id, source_path, dest_path, timestamp, bbox, det_score, person_id) VALUES (701, 'sp_a2', ?, 1700000200, '0,0,10,10', 0.99, 77)", (str(p2),))
+            conn_a.commit()
+        finally:
+            conn_a.close()
+
+        alb1 = gallery_router.api_create_album(gallery_router.CreateAlbumPayload(name="Album Alpha"))["album"]
+        alb2 = gallery_router.api_create_album(gallery_router.CreateAlbumPayload(name="Album Beta"))["album"]
+
+        # Ordre des albums
+        gallery_router.api_reorder_albums(gallery_router.ReorderAlbumsPayload(ordered_album_ids=[alb2["album_id"], alb1["album_id"]]))
+        albs_ordered = gallery_router.api_albums_list()["albums"]
+        ordered_names = [a["name"] for a in albs_ordered if a["album_id"] in {alb1["album_id"], alb2["album_id"]}]
+        self.assertEqual(ordered_names, ["Album Beta", "Album Alpha"])
+
+        # Personnes auto -> ajoute sp_a2 automatiquement
+        auto_res = gallery_router.api_set_album_auto_persons(alb1["album_id"], gallery_router.AlbumAutoPersonsPayload(person_ids=[77]))
+        self.assertEqual(auto_res["added_count"], 1)
+
+        # Membership + latest_gallery_index + sync add/remove
+        mem0 = gallery_router.api_get_album_membership("Album Alpha")
+        self.assertEqual(mem0["source_paths"], ["sp_a2"])
+        self.assertEqual(mem0["latest_source_path"], "sp_a2")
+        self.assertGreaterEqual(mem0["latest_gallery_index"], 0)
+        sync_res = gallery_router.api_sync_album_membership(gallery_router.AlbumSyncMembershipPayload(album_name="Album Alpha", selected_paths=["sp_a1", "sp_a2"]))
+        self.assertEqual(sync_res["added"], 1)
+        self.assertEqual(sync_res["removed"], 0)
+
+        # Ordre personnalisé des médias dans l'album
+        gallery_router.api_reorder_album_items(gallery_router.ReorderAlbumItemsPayload(album_name="Album Alpha", ordered_source_paths=["sp_a1", "sp_a2"]))
+        cust_items = gallery_router.api_gallery_items(album="Album Alpha", sort_by="custom", sort_order="asc")["items"]
+        self.assertEqual([it["source_path"] for it in cust_items], ["sp_a1", "sp_a2"])
+
+        # Téléchargement ZIP album
+        zip_resp = gallery_router.api_download_album_zip(gallery_router.AlbumDownloadPayload(album_name="Album Alpha"))
+        self.assertEqual(zip_resp.media_type, "application/zip")
+        Path(zip_resp.path).unlink(missing_ok=True)
+
+        # Couverture externe d'album (stockée dans thumbnails/album_covers sans passer dans la galerie)
+        cov_bytes = io.BytesIO()
+        Image.new("RGB", (50, 50), (12, 200, 90)).save(cov_bytes, format="PNG")
+        cov_bytes.seek(0)
+        import asyncio
+        cov_up = asyncio.run(gallery_router.api_upload_album_cover(alb1["album_id"], UploadFile(filename="ext_cover.png", file=cov_bytes)))
+        self.assertTrue(cov_up["cover_path"].startswith("album_cover://"))
+        cov_file_resp = gallery_router.api_get_album_cover_file(cov_up["cover_path"].split("://", 1)[1])
+        self.assertTrue(Path(cov_file_resp.path).is_file())
+        gallery_router.api_reset_album_cover(alb1["album_id"])
+
+        # Import fichier externe dans Studio
+        st_bytes = io.BytesIO()
+        Image.new("RGB", (40, 40), (99, 88, 77)).save(st_bytes, format="JPEG")
+        st_bytes.seek(0)
+        st_imp = asyncio.run(metadata_studio_router.api_studio_import_temp(UploadFile(filename="studio_ext.jpg", file=st_bytes)))
+        self.assertTrue(Path(st_imp["dest_path"]).is_file())
+        Path(st_imp["dest_path"]).unlink(missing_ok=True)
+
+        # Streaming vidéo rapide (chunk_size 1 Mo), scan d'intégrité même avec miniature en cache, et UI organisée
+        vid_ok = self.dest_dir / "sample_fast.mp4"
+        vid_ok.write_bytes(b"\x00\x00\x00\x18ftypmp42fast")
+        stream_resp = system_router.serve_media(path=str(vid_ok))
+        self.assertGreaterEqual(getattr(stream_resp, "chunk_size", 0), 1024 * 1024)
+        self.assertIn("max-age=", stream_resp.headers.get("Cache-Control", ""))
+
+        vid_stale = self.dest_dir / "stale_broken.mp4"
+        vid_stale.write_bytes(b"\x00\x00\x00\x18ftypmp42broken")
+        hk_stale = media_thumbnails.compute_thumbnail_key(vid_stale)
+        cache_dir = media_thumbnails.get_library_tech_dir(self.dest_dir, "data/thumbnails/cache")
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        stale_webp = cache_dir / f"{hk_stale}.webp"
+        stale_webp.write_bytes(b"RIFFfakewebp")
+        conn_vs = database.get_db()
+        try:
+            conn_vs.execute(
+                "INSERT INTO processed_files (source_path, dest_path, status, timestamp, is_duplicate, is_trashed, media_kind) VALUES ('sp_vs', ?, 'ok', 1700000300, 0, 0, 'video')",
+                (str(vid_stale),),
+            )
+            conn_vs.commit()
+        finally:
+            conn_vs.close()
+        with patch.object(media_frames, "check_video_integrity", return_value=(False, "Vidéo tronquée en milieu de lecture")):
+            scan_res = system_router.api_start_corrupted_videos_scan(background=False)
+        self.assertGreaterEqual(scan_res["corrupted_found"], 1)
+        self.assertFalse(stale_webp.exists())
+
+        html_page = main.templates.get_template("index.html").render()
+        for ui_tok in ("phototo-size-slider", "alb-more-menu-btn", "alb-more-popover", "act-corrupted-scan-btn", "lb-video-error-banner"):
+            self.assertIn(ui_tok, html_page)
 
 
 if __name__ == "__main__":
