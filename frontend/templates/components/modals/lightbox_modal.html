@@ -17,7 +17,7 @@
             <div class="flex items-center gap-0.5 bg-white/10 backdrop-blur-md border border-white/10 text-white p-1 rounded-full">
                 <!-- Modifier (style classique : icône orange au survol) -->
                 <button id="lb-btn-edit" onclick="lightboxOpenStudio()" title="Modifier la photo"
-                        class="w-7 h-7 rounded-full hover:bg-white/20 hover:text-orange-300 flex items-center justify-center transition cursor-pointer">
+                        class="w-7 h-7 rounded-full hover:bg-orange-500/20 hover:text-orange-400 flex items-center justify-center transition cursor-pointer">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
                         <path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
                         <path d="M3 16.5l4-3.5 4 3.5"/>
@@ -37,7 +37,7 @@
                 </button>
                 <!-- Télécharger -->
                 <button id="lb-btn-download" onclick="lightboxDownloadMedia()" title="Télécharger"
-                        class="w-7 h-7 rounded-full hover:bg-white/20 hover:text-emerald-300 flex items-center justify-center transition cursor-pointer">
+                        class="w-7 h-7 rounded-full hover:bg-emerald-500/20 hover:text-emerald-400 flex items-center justify-center transition cursor-pointer">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
                         <path d="M12 3v12m0 0l-4-4m4 4l4-4"/>
                         <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
@@ -87,14 +87,14 @@
         <div class="flex items-center gap-0.5 bg-white/10 backdrop-blur-md border border-white/10 text-white p-1 rounded-full">
             <!-- Favori -->
             <button id="lb-btn-fav" onclick="lightboxToggleFavorite()" title="Mettre en favori (F)"
-                    class="w-7 h-7 rounded-full hover:bg-white/20 hover:text-rose-400 flex items-center justify-center transition cursor-pointer">
+                    class="w-7 h-7 rounded-full hover:bg-rose-500/20 hover:text-rose-400 flex items-center justify-center transition cursor-pointer">
                 <svg id="lb-fav-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
                     <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>
                 </svg>
             </button>
             <!-- Ajouter à un album (pile d'albums avec +) -->
             <button id="lb-btn-add-album" onclick="lightboxAddToAlbum()" title="Ajouter à un album"
-                    class="w-7 h-7 rounded-full hover:bg-white/20 hover:text-purple-300 flex items-center justify-center transition cursor-pointer">
+                    class="w-7 h-7 rounded-full hover:bg-purple-500/20 hover:text-purple-400 flex items-center justify-center transition cursor-pointer">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
                     <rect x="3" y="6" width="14" height="14" rx="2.5"/>
                     <path d="M7 3h11a2.5 2.5 0 0 1 2.5 2.5V16"/>
@@ -103,7 +103,7 @@
             </button>
             <!-- Partager -->
             <button id="lb-btn-share" onclick="lightboxShareMedia()" title="Partager"
-                    class="w-7 h-7 rounded-full hover:bg-white/20 hover:text-sky-300 flex items-center justify-center transition cursor-pointer">
+                    class="w-7 h-7 rounded-full hover:bg-sky-500/20 hover:text-sky-400 flex items-center justify-center transition cursor-pointer">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
                     <circle cx="18" cy="5" r="2.75"/><circle cx="6" cy="12" r="2.75"/><circle cx="18" cy="19" r="2.75"/>
                     <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
@@ -111,7 +111,7 @@
             </button>
             <!-- Informations -->
             <button id="lb-btn-info" onclick="toggleLightboxInfoDrawer()" title="Afficher les informations (I)"
-                    class="w-7 h-7 rounded-full hover:bg-white/20 hover:text-amber-300 flex items-center justify-center transition cursor-pointer">
+                    class="w-7 h-7 rounded-full hover:bg-amber-500/20 hover:text-amber-400 flex items-center justify-center transition cursor-pointer">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="9.5"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8.5" x2="12.01" y2="8.5"/>
                 </svg>
@@ -144,22 +144,23 @@
                            onclick="toggleLightboxVideoPlay()"
                            ondblclick="toggleLightboxVideoFullscreen()"
                            class="max-h-[calc(100vh-225px)] max-w-full w-auto h-auto object-contain bg-black cursor-pointer"></video>
-                    <div id="lb-video-loading" class="hidden absolute inset-0 m-auto w-fit h-fit px-3.5 py-2 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold flex items-center gap-2 pointer-events-none z-25">
-                        <span class="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin inline-block"></span>
-                        <span id="lb-video-loading-text">Chargement de la vidéo…</span>
+                    <div id="lb-video-loading" class="hidden absolute inset-0 m-auto w-12 h-12 flex items-center justify-center pointer-events-none z-25">
+                        <span class="absolute inset-0 rounded-full border-[3px] border-white/20"></span>
+                        <span class="absolute inset-0 rounded-full border-[3px] border-transparent border-t-white border-r-white/75 animate-spin drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]"></span>
+                        <span id="lb-video-loading-text" class="sr-only">Chargement de la vidéo…</span>
                     </div>
-                    <div id="lb-video-error-banner" class="hidden absolute bottom-3 inset-x-3 mx-auto w-fit max-w-[92%] px-3.5 py-2 rounded-2xl bg-black/80 backdrop-blur-md border border-rose-400/40 text-white text-[11px] font-bold flex flex-wrap items-center justify-center gap-2 z-30 shadow-xl">
-                        <span id="lb-video-error-text" class="text-rose-300">Lecture vidéo incomplète ou format non supporté.</span>
-                        <button type="button" onclick="retryLightboxVideoCompat()" class="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-extrabold cursor-pointer">Mode compatible</button>
-                        <button type="button" onclick="openLightboxVideoExternal()" class="px-2.5 py-1 rounded-full bg-white text-zinc-950 hover:opacity-90 text-[10px] font-extrabold cursor-pointer">Lecteur Windows</button>
+                    <div id="lb-video-error-banner" class="hidden absolute bottom-3 inset-x-3 mx-auto w-fit max-w-[92%] px-4 py-2.5 rounded-2xl bg-white/12 backdrop-blur-2xl border border-rose-400/45 text-white text-[11px] font-bold flex flex-wrap items-center justify-center gap-2 z-30 shadow-2xl">
+                        <span id="lb-video-error-text" class="text-rose-200">Lecture vidéo incomplète ou format non supporté.</span>
+                        <button type="button" onclick="retryLightboxVideoCompat()" class="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/15 text-[10px] font-extrabold cursor-pointer transition">Mode compatible</button>
+                        <button type="button" onclick="openLightboxVideoExternal()" class="px-2.5 py-1 rounded-full bg-white text-zinc-950 hover:opacity-90 text-[10px] font-extrabold cursor-pointer transition">Lecteur Windows</button>
                     </div>
                     <button id="lb-video-center-play" type="button" onclick="toggleLightboxVideoPlay()" title="Lire la vidéo"
-                            class="absolute inset-0 m-auto w-14 h-14 rounded-full bg-black/55 backdrop-blur-md border border-white/25 text-white flex items-center justify-center hover:scale-105 hover:bg-black/75 transition z-20 cursor-pointer">
+                            class="absolute inset-0 m-auto w-16 h-16 rounded-full bg-white/15 backdrop-blur-2xl border border-white/30 text-white flex items-center justify-center shadow-[0_12px_36px_rgba(0,0,0,0.4)] hover:scale-105 hover:bg-white/25 transition z-20 cursor-pointer">
                         <svg class="w-6 h-6 translate-x-0.5" fill="currentColor" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                     </button>
                 </div>
                 <div id="lb-video-controls"
-                     class="w-[min(92vw,580px)] max-w-full px-3.5 py-2 rounded-full bg-zinc-950/80 backdrop-blur-xl border border-white/15 text-white flex items-center gap-3 shadow-2xl z-30">
+                     class="w-[min(92vw,600px)] max-w-full px-3.5 py-2 rounded-full bg-white/10 backdrop-blur-2xl border border-white/20 text-white flex items-center gap-3 shadow-[0_12px_40px_rgba(0,0,0,0.45)] z-30">
                     <button id="lb-vid-play-btn" type="button" onclick="toggleLightboxVideoPlay()" title="Lecture / Pause (Espace)"
                             class="w-8 h-8 rounded-full bg-white text-zinc-950 hover:scale-105 active:scale-95 flex items-center justify-center shrink-0 shadow-md transition cursor-pointer">
                         <svg id="lb-vid-play-icon" class="w-3.5 h-3.5 translate-x-[0.5px]" fill="currentColor" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
@@ -186,10 +187,23 @@
                     </div>
                     <div class="h-4 w-px bg-white/15 shrink-0"></div>
                     <div class="flex items-center gap-1 shrink-0">
-                        <button id="lb-vid-speed-btn" type="button" onclick="cycleLightboxVideoSpeed()" title="Vitesse de lecture"
-                                class="h-7 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-extrabold tabular-nums transition cursor-pointer">
-                            1x
-                        </button>
+                        <div class="relative">
+                            <button id="lb-vid-speed-btn" type="button" onclick="toggleLightboxVideoSpeedMenu(event)" title="Vitesse de lecture" aria-haspopup="true" aria-expanded="false"
+                                    class="h-7 px-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-extrabold tabular-nums transition cursor-pointer">
+                                1x
+                            </button>
+                            <div id="lb-vid-speed-menu" onclick="event.stopPropagation()"
+                                 class="hidden absolute bottom-full right-0 mb-2.5 w-28 p-1.5 rounded-2xl bg-zinc-900/75 backdrop-blur-2xl border border-white/20 shadow-[0_16px_40px_rgba(0,0,0,0.5)] z-40 space-y-0.5">
+                                <button type="button" data-vid-speed="0.25" onclick="setLightboxVideoSpeed(0.25)" class="lb-vid-speed-opt w-full px-2.5 py-1.5 rounded-xl text-[11px] font-bold tabular-nums text-left flex items-center justify-between hover:bg-white/15 transition cursor-pointer"><span>0.25x</span><span class="lb-vid-speed-dot hidden w-1.5 h-1.5 rounded-full bg-white"></span></button>
+                                <button type="button" data-vid-speed="0.5" onclick="setLightboxVideoSpeed(0.5)" class="lb-vid-speed-opt w-full px-2.5 py-1.5 rounded-xl text-[11px] font-bold tabular-nums text-left flex items-center justify-between hover:bg-white/15 transition cursor-pointer"><span>0.5x</span><span class="lb-vid-speed-dot hidden w-1.5 h-1.5 rounded-full bg-white"></span></button>
+                                <button type="button" data-vid-speed="0.75" onclick="setLightboxVideoSpeed(0.75)" class="lb-vid-speed-opt w-full px-2.5 py-1.5 rounded-xl text-[11px] font-bold tabular-nums text-left flex items-center justify-between hover:bg-white/15 transition cursor-pointer"><span>0.75x</span><span class="lb-vid-speed-dot hidden w-1.5 h-1.5 rounded-full bg-white"></span></button>
+                                <button type="button" data-vid-speed="1" onclick="setLightboxVideoSpeed(1)" class="lb-vid-speed-opt w-full px-2.5 py-1.5 rounded-xl text-[11px] font-bold tabular-nums text-left flex items-center justify-between hover:bg-white/15 transition cursor-pointer"><span>1x</span><span class="lb-vid-speed-dot hidden w-1.5 h-1.5 rounded-full bg-white"></span></button>
+                                <button type="button" data-vid-speed="1.25" onclick="setLightboxVideoSpeed(1.25)" class="lb-vid-speed-opt w-full px-2.5 py-1.5 rounded-xl text-[11px] font-bold tabular-nums text-left flex items-center justify-between hover:bg-white/15 transition cursor-pointer"><span>1.25x</span><span class="lb-vid-speed-dot hidden w-1.5 h-1.5 rounded-full bg-white"></span></button>
+                                <button type="button" data-vid-speed="1.5" onclick="setLightboxVideoSpeed(1.5)" class="lb-vid-speed-opt w-full px-2.5 py-1.5 rounded-xl text-[11px] font-bold tabular-nums text-left flex items-center justify-between hover:bg-white/15 transition cursor-pointer"><span>1.5x</span><span class="lb-vid-speed-dot hidden w-1.5 h-1.5 rounded-full bg-white"></span></button>
+                                <button type="button" data-vid-speed="1.75" onclick="setLightboxVideoSpeed(1.75)" class="lb-vid-speed-opt w-full px-2.5 py-1.5 rounded-xl text-[11px] font-bold tabular-nums text-left flex items-center justify-between hover:bg-white/15 transition cursor-pointer"><span>1.75x</span><span class="lb-vid-speed-dot hidden w-1.5 h-1.5 rounded-full bg-white"></span></button>
+                                <button type="button" data-vid-speed="2" onclick="setLightboxVideoSpeed(2)" class="lb-vid-speed-opt w-full px-2.5 py-1.5 rounded-xl text-[11px] font-bold tabular-nums text-left flex items-center justify-between hover:bg-white/15 transition cursor-pointer"><span>2x</span><span class="lb-vid-speed-dot hidden w-1.5 h-1.5 rounded-full bg-white"></span></button>
+                            </div>
+                        </div>
                         <button id="lb-vid-external-btn" type="button" onclick="openLightboxVideoExternal()" title="Ouvrir dans le lecteur système (Windows / VLC)"
                                 class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition cursor-pointer">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">

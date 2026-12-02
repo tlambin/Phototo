@@ -59,7 +59,7 @@ function renderExtraPriorityRows(containerId, addBtnId, priorities, onChangeCall
 // ==================== THÈME (CLAIR / SOMBRE / SYSTÈME) & BARRE MINIMISÉE ====================
 
 let currentUiBlur = true;
-let currentUiStyle = 'glass';
+let currentUiStyle = 'cristal';
 let currentLightboxStyle = 'studio';
 let currentUiThemeMode = 'light';
 let currentUiOled = false;
@@ -115,15 +115,17 @@ function setAppStyle(style, persist = true) {
     if (raw === 'flat') {
         setAppNoShadows(true, false);
     }
-    const s = (raw === 'solid') ? 'solid' : 'glass';
+    const s = (raw === 'solid') ? 'solid' : ((raw === 'glass' || raw === 'blur') ? 'glass' : 'cristal');
     currentUiStyle = s;
-    currentUiBlur = (s === 'glass');
+    currentUiBlur = (s !== 'solid');
     localStorage.setItem('phototo_ui_style', s);
     localStorage.setItem('phototo_ui_blur', currentUiBlur ? 'on' : 'off');
     document.documentElement.setAttribute('data-style', s);
     document.documentElement.setAttribute('data-blur', currentUiBlur ? 'on' : 'off');
+    const bCristal = document.getElementById('style-btn-cristal');
     const bGlass = document.getElementById('style-btn-glass');
     const bSolid = document.getElementById('style-btn-solid');
+    if (bCristal) bCristal.classList.toggle('nav-item-active', s === 'cristal');
     if (bGlass) bGlass.classList.toggle('nav-item-active', s === 'glass');
     if (bSolid) bSolid.classList.toggle('nav-item-active', s === 'solid');
     if (typeof _syncSettingsHubSummaries === 'function') _syncSettingsHubSummaries();
@@ -133,7 +135,7 @@ function setAppStyle(style, persist = true) {
 }
 
 function setAppBlur(enabled, persist = true) {
-    setAppStyle(enabled ? 'glass' : 'solid', persist);
+    setAppStyle(enabled ? (currentUiStyle === 'glass' ? 'glass' : 'cristal') : 'solid', persist);
 }
 
 function setAppLightboxStyle(mode, persist = true) {
@@ -2110,7 +2112,7 @@ function _syncSettingsHubSummaries() {
     const appPill = document.getElementById('settings-hub-appearance-pill');
     if (appPill) {
         const themeMap = { light: 'Clair', dark: currentUiOled ? 'Noir OLED' : 'Sombre', system: 'Système' };
-        const styleLbl = currentUiStyle === 'solid' ? 'Solide' : 'Glass';
+        const styleLbl = currentUiStyle === 'solid' ? 'Solide' : (currentUiStyle === 'glass' ? 'Glass' : 'Cristal');
         appPill.textContent = `${themeMap[currentUiThemeMode] || 'Clair'} · ${styleLbl}`;
     }
 
@@ -3165,7 +3167,7 @@ async function loadAppSettings() {
         setAppNoShadows(Boolean(d.ui_no_shadows), false);
     }
     if (d.ui_style !== undefined) {
-        setAppStyle(d.ui_style || 'glass', false);
+        setAppStyle(d.ui_style || 'cristal', false);
     } else if (d.ui_blur !== undefined) {
         setAppBlur(d.ui_blur !== false, false);
     }
@@ -4709,7 +4711,7 @@ window.addEventListener('DOMContentLoaded', async () => {
         });
     }
     setAppNoShadows(localStorage.getItem('phototo_no_shadows') === 'off', false);
-    const savedStyle = localStorage.getItem('phototo_ui_style') || (localStorage.getItem('phototo_ui_blur') === 'off' ? 'solid' : 'glass');
+    const savedStyle = localStorage.getItem('phototo_ui_style') || (localStorage.getItem('phototo_ui_blur') === 'off' ? 'solid' : 'cristal');
     setAppStyle(savedStyle, false);
     setAppLightboxStyle(localStorage.getItem('phototo_lightbox_style') || 'studio', false);
     currentUiAccentCustom = localStorage.getItem('phototo_accent_custom') || '#6366f1';

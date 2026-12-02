@@ -15,7 +15,7 @@
     "faces_model": "buffalo_l",
     "clip_model": "vit-b-32",
     "ui_blur": true,
-    "ui_style": "glass",
+    "ui_style": "cristal",
     "ui_lightbox_style": "studio",
     "ui_oled": false,
     "ui_no_shadows": false,

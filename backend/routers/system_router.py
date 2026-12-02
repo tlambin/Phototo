@@ -891,16 +891,18 @@ def api_save_settings_route(payload: SettingsPayload):
     tz_mode = str(payload.takeout_timezone_mode or "").strip().upper()
     if tz_mode not in {"GPS_OR_SETTINGS", "SETTINGS_ONLY", "UTC"}:
         tz_mode = "GPS_OR_SETTINGS" if payload.takeout_use_gps_timezone else "SETTINGS_ONLY"
-    raw_style = (payload.ui_style or ("glass" if payload.ui_blur else "solid")).strip().lower()
+    raw_style = (payload.ui_style or ("cristal" if payload.ui_blur else "solid")).strip().lower()
     ui_no_shadows = bool(payload.ui_no_shadows) or (raw_style == "flat")
-    if raw_style in {"blur", "glass"}:
+    if raw_style in {"cristal", "crystal"}:
+        ui_style = "cristal"
+    elif raw_style in {"blur", "glass"}:
         ui_style = "glass"
     elif raw_style == "solid":
         ui_style = "solid"
     elif raw_style == "flat":
-        ui_style = "glass" if payload.ui_blur else "solid"
+        ui_style = "cristal" if payload.ui_blur else "solid"
     else:
-        ui_style = "glass" if payload.ui_blur else "solid"
+        ui_style = "cristal" if payload.ui_blur else "solid"
     ui_accent = (payload.ui_accent or "default").strip().lower()
     if ui_accent not in {"default", "blue", "slate", "midnight", "custom"}:
         ui_accent = "default"
@@ -961,7 +963,7 @@ def api_save_settings_route(payload: SettingsPayload):
         "ocr_engine": (payload.ocr_engine or "paddleocr").strip().lower(),
         "faces_model": (payload.faces_model or "buffalo_l").strip(),
         "clip_model": (payload.clip_model or "vit-b-32").strip().lower(),
-        "ui_blur": (ui_style == "glass"),
+        "ui_blur": (ui_style != "solid"),
         "ui_style": ui_style,
         "ui_lightbox_style": ui_lightbox_style,
         "ui_oled": bool(payload.ui_oled),

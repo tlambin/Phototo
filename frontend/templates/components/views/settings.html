@@ -219,10 +219,13 @@
                     <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                         <div>
                             <div class="text-xs font-bold">Style de l'interface</div>
-                            <div class="text-[10px] opacity-60">Glass : transparence et verre dépoli par défaut · Solide : opaque, sans flou ni transparence.</div>
+                            <div class="text-[10px] opacity-60">Cristal : glassmorphism et reflets (par défaut) · Glass : verre dépoli épuré · Solide : opaque, sans flou.</div>
                         </div>
                         <div class="flex items-center gap-1 p-1 rounded-full ui-card shrink-0">
-                            <button id="style-btn-glass" type="button" onclick="setAppStyle('glass')" title="Verre dépoli avec transparence et flou (par défaut)" class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">
+                            <button id="style-btn-cristal" type="button" onclick="setAppStyle('cristal')" title="Glassmorphism avec reflets lumineux et profondeur (par défaut)" class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">
+                                <span>Cristal</span>
+                            </button>
+                            <button id="style-btn-glass" type="button" onclick="setAppStyle('glass')" title="Verre dépoli épuré avec transparence et flou" class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">
                                 <span>Glass</span>
                             </button>
                             <button id="style-btn-solid" type="button" onclick="setAppStyle('solid')" title="Surfaces opaques sans flou ni transparence" class="rounded-full px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer">

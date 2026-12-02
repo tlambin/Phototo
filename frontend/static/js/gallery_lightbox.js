@@ -461,6 +461,7 @@ function closeLightbox() {
     window._lbDetectedDupItems = null;
     _renderLightboxDuplicatesBar([], '', false);
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    closeLightboxVideoSpeedMenu();
     const vidEl = document.getElementById('lb-video');
     if (vidEl) {
         vidEl.pause();
@@ -541,8 +542,18 @@ function _syncLightboxVideoUI() {
             : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>';
     }
 
+    const curRate = Number(vid.playbackRate || 1);
     const speedBtn = document.getElementById('lb-vid-speed-btn');
-    if (speedBtn) speedBtn.textContent = `${vid.playbackRate || 1}x`;
+    if (speedBtn) speedBtn.textContent = `${curRate}x`;
+    document.querySelectorAll('#lb-vid-speed-menu .lb-vid-speed-opt').forEach(btn => {
+        const val = Number(btn.getAttribute('data-vid-speed'));
+        const active = Math.abs(val - curRate) < 0.01;
+        btn.classList.toggle('bg-white/20', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('text-white/75', !active);
+        const dot = btn.querySelector('.lb-vid-speed-dot');
+        if (dot) dot.classList.toggle('hidden', !active);
+    });
 }
 
 function toggleLightboxVideoPlay() {
@@ -578,10 +589,36 @@ function setLightboxVideoVolume(val) {
     _syncLightboxVideoUI();
 }
 
+function closeLightboxVideoSpeedMenu() {
+    const menu = document.getElementById('lb-vid-speed-menu');
+    const btn = document.getElementById('lb-vid-speed-btn');
+    if (menu) menu.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleLightboxVideoSpeedMenu(e) {
+    if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+    const menu = document.getElementById('lb-vid-speed-menu');
+    const btn = document.getElementById('lb-vid-speed-btn');
+    if (!menu) return;
+    const willOpen = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !willOpen);
+    if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (willOpen) _syncLightboxVideoUI();
+}
+
+function setLightboxVideoSpeed(rate) {
+    const vid = document.getElementById('lb-video');
+    const safeRate = Math.max(0.25, Math.min(2, Number(rate) || 1));
+    if (vid) vid.playbackRate = safeRate;
+    closeLightboxVideoSpeedMenu();
+    _syncLightboxVideoUI();
+}
+
 function cycleLightboxVideoSpeed() {
     const vid = document.getElementById('lb-video');
     if (!vid) return;
-    const speeds = [1, 1.25, 1.5, 2, 0.5];
+    const speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
     const idx = speeds.indexOf(vid.playbackRate);
     vid.playbackRate = speeds[(idx + 1) % speeds.length];
     _syncLightboxVideoUI();
@@ -636,6 +673,16 @@ async function retryLightboxVideoCompat() {
         await vid.play();
     } catch (_) {}
 }
+
+document.addEventListener('click', (e) => {
+    const menu = document.getElementById('lb-vid-speed-menu');
+    const btn = document.getElementById('lb-vid-speed-btn');
+    if (menu && !menu.classList.contains('hidden')) {
+        if (!menu.contains(e.target) && (!btn || !btn.contains(e.target))) {
+            closeLightboxVideoSpeedMenu();
+        }
+    }
+});
 
 document.addEventListener('DOMContentLoaded', () => {
     const vid = document.getElementById('lb-video');
@@ -898,8 +945,9 @@ function updateLightboxFavButton(isFav) {
     const icon = document.getElementById('lb-fav-icon');
     const btn = document.getElementById('lb-btn-fav');
     if (!icon || !btn) return;
+    btn.classList.toggle('lb-fav-active', Boolean(isFav));
     if (isFav) {
-        const col = (typeof currentFavMatchAccent !== 'undefined' && currentFavMatchAccent) ? 'var(--sel-color)' : '#fb7185';
+        const col = (typeof currentFavMatchAccent !== 'undefined' && currentFavMatchAccent) ? 'var(--sel-text)' : '#ffffff';
         icon.setAttribute('fill', col);
         icon.setAttribute('stroke', col);
     } else {

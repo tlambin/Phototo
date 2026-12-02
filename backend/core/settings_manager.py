@@ -36,7 +36,7 @@ DEFAULT_SETTINGS = {
     "faces_model": "buffalo_l",  # "buffalo_s", "buffalo_l", "antelopev2"
     "clip_model": "vit-b-32",    # "vit-b-32", "vit-b-16", "vit-l-14"
     "ui_blur": True,
-    "ui_style": "glass",         # "glass" | "solid"
+    "ui_style": "cristal",       # "cristal" | "glass" | "solid"
     "ui_lightbox_style": "studio", # "studio" | "classic"
     "ui_oled": False,
     "ui_no_shadows": False,

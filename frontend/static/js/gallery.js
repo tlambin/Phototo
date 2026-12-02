@@ -39,7 +39,7 @@ function getSelectIconHTML(isSelected, isList = false) {
                     <svg class="w-3.5 h-3.5 opacity-70" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
                 </div>`;
     }
-    return `<div class="select-badge-idle w-7 h-7 rounded-full border border-white/25 bg-black/40 backdrop-blur-md flex items-center justify-center text-white/85 opacity-0 group-hover:opacity-100 hover:bg-black/60 hover:scale-105 transition-all duration-150 shadow-md">
+    return `<div class="select-badge-idle w-7 h-7 rounded-full border border-white/25 bg-white/15 backdrop-blur-md flex items-center justify-center text-white/90 opacity-0 group-hover:opacity-100 hover:scale-105 transition-all duration-150 shadow-md">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
             </div>`;
 }
@@ -47,17 +47,17 @@ function getSelectIconHTML(isSelected, isList = false) {
 function getFavHeartHTML(isFav, isList = false) {
     if (isFav) {
         const cls = isList
-            ? 'fav-badge-active w-7 h-7 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-500 flex items-center justify-center shadow-sm transition-all duration-150'
-            : 'fav-badge-active w-7 h-7 rounded-full bg-rose-500/25 backdrop-blur-md border border-rose-400/60 text-rose-400 hover:bg-rose-500/35 flex items-center justify-center shadow-md transition-all duration-150';
+            ? 'fav-badge-active w-7 h-7 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-400 flex items-center justify-center transition-all duration-150'
+            : 'fav-badge-active w-7 h-7 rounded-full bg-rose-500/25 backdrop-blur-md border border-rose-400/60 text-rose-400 flex items-center justify-center transition-all duration-150';
         return `<div class="${cls}">
-                    <svg class="w-3.5 h-3.5" fill="currentColor" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+                    <svg class="w-3.5 h-3.5 drop-shadow-[0_1px_4px_rgba(244,63,94,0.45)]" fill="currentColor" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
                         <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>
                     </svg>
                 </div>`;
     }
     const idleCls = isList
-        ? 'w-7 h-7 rounded-full ui-pill opacity-60 group-hover:opacity-100 hover:text-rose-400 flex items-center justify-center transition-all duration-150'
-        : 'w-7 h-7 rounded-full bg-black/40 backdrop-blur-md border border-white/25 text-white/90 hover:bg-black/60 hover:text-rose-400 flex items-center justify-center shadow-md transition-all duration-150';
+        ? 'fav-badge-idle w-7 h-7 rounded-full ui-pill opacity-60 group-hover:opacity-100 hover:bg-rose-500/20 hover:border-rose-400/50 hover:text-rose-400 flex items-center justify-center transition-all duration-150'
+        : 'fav-badge-idle w-7 h-7 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white/90 hover:bg-rose-500/25 hover:border-rose-400/55 hover:text-rose-300 flex items-center justify-center shadow-md transition-all duration-150';
     return `<div class="${idleCls}">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
                     <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>
