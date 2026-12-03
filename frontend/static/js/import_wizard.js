@@ -5,6 +5,7 @@ let wizardSelectedPaths = [];
 let wizardOptFixMeta = true;
 let wizardOptDelZips = false;
 let wizardOptCreateAlbum = true;
+let wizardOptMoveFiles = false;
 let wizardTakeoutArchitecture = 'KEEP_ORIGINAL'; // 'KEEP_ORIGINAL' | 'GOOGLE_ALBUM' | 'NONE'
 let wizardTakeoutAlbumCopyMode = 'ALBUMS_ONLY'; // 'ALBUMS_ONLY' | 'YEAR_ONLY' | 'BOTH'
 let wizardSubfolderMode = 'SINGLE'; // 'SINGLE' | 'ALL_SUBS' | 'CUSTOM_SUBS'
@@ -30,6 +31,7 @@ function openImportWizard() {
     wizardOptFixMeta = (cfg.takeout_default_fix_metadata !== false);
     wizardOptDelZips = Boolean(cfg.takeout_default_delete_zips);
     wizardOptCreateAlbum = true;
+    wizardOptMoveFiles = false;
     const defArch = String(cfg.takeout_default_architecture || 'KEEP_ORIGINAL').toUpperCase();
     wizardTakeoutArchitecture = ['KEEP_ORIGINAL', 'GOOGLE_ALBUM', 'NONE'].includes(defArch) ? defArch : 'KEEP_ORIGINAL';
     const defCopyMode = String(cfg.takeout_default_album_copy_mode || 'ALBUMS_ONLY').toUpperCase();
@@ -82,6 +84,7 @@ function updateWizardCheckDOM() {
     const chkFix = document.getElementById('wiz-chk-fix');
     const chkDel = document.getElementById('wiz-chk-del');
     const chkAlb = document.getElementById('wiz-chk-album');
+    const chkMove = document.getElementById('wiz-chk-move');
     const archSelect = document.getElementById('wiz-takeout-arch-select');
     const archDesc = document.getElementById('wiz-takeout-arch-desc');
     const copyModeSelect = document.getElementById('wiz-takeout-copy-mode-select');
@@ -91,6 +94,7 @@ function updateWizardCheckDOM() {
     _syncWizardCheckPill(chkFix, wizardOptFixMeta);
     _syncWizardCheckPill(chkDel, wizardOptDelZips);
     _syncWizardCheckPill(chkAlb, wizardOptCreateAlbum);
+    _syncWizardCheckPill(chkMove, wizardOptMoveFiles);
     if (archSelect) archSelect.value = wizardTakeoutArchitecture;
     if (archDesc) {
         archDesc.textContent = TAKEOUT_ARCH_DESCRIPTIONS[wizardTakeoutArchitecture] || TAKEOUT_ARCH_DESCRIPTIONS.KEEP_ORIGINAL;
@@ -118,6 +122,7 @@ function toggleWizardCheck(which) {
     if (which === 'fix') wizardOptFixMeta = !wizardOptFixMeta;
     if (which === 'del') wizardOptDelZips = !wizardOptDelZips;
     if (which === 'album') wizardOptCreateAlbum = !wizardOptCreateAlbum;
+    if (which === 'move') wizardOptMoveFiles = !wizardOptMoveFiles;
     updateWizardCheckDOM();
 }
 
@@ -219,6 +224,28 @@ async function pickStandardFolderForImport() {
     prepareImportStep3('Importer un dossier', 'Dossiers sélectionnés', false);
 }
 
+async function pickStandardFilesForImport() {
+    try {
+        const res = await fetch('/api/dialog/browse?mode=media', { method: 'POST' });
+        if (!res.ok) {
+            document.getElementById('hidden-file-input')?.click();
+            return;
+        }
+        const d = await res.json();
+        if (!d.paths || !d.paths.length) return;
+
+        wizardImportSourceType = 'STANDARD_FOLDER';
+        wizardSelectedPaths = d.paths.slice();
+        wizardOptCreateAlbum = false;
+        wizardDetectedSubfolders = [];
+        wizardSubfolderMode = 'SINGLE';
+        document.getElementById('wiz-subfolder-modes')?.classList.add('hidden');
+        prepareImportStep3('Importer des fichiers', 'Fichiers sélectionnés', false);
+    } catch (_) {
+        document.getElementById('hidden-file-input')?.click();
+    }
+}
+
 let _lastWizardPreflight = null;
 let _wizardPreflightSeq = 0;
 
@@ -235,6 +262,8 @@ function _formatBytesWizard(bytes) {
 function cancelWizardSpaceConfirm() {
     const bar = document.getElementById('wiz-space-confirm-bar');
     if (bar) bar.classList.add('hidden');
+    const azBar = document.getElementById('wiz-already-zips-confirm-bar');
+    if (azBar) azBar.classList.add('hidden');
 }
 
 async function runWizardPreflightCheck() {
@@ -280,13 +309,23 @@ async function runWizardPreflightCheck() {
         const reqTxt = _formatBytesWizard(pf.needed_dest_bytes);
         const freeTxt = _formatBytesWizard(pf.dest_free_bytes);
 
+        const alreadyZips = Array.isArray(pf.already_imported_zips) ? pf.already_imported_zips : [];
+        const alreadyNotice = alreadyZips.length > 0
+            ? ` ⚠️ ${alreadyZips.length} archive(s) .zip déjà importée(s) dans cette bibliothèque (${alreadyZips.slice(0, 2).join(', ')}${alreadyZips.length > 2 ? ', …' : ''}).`
+            : '';
+
         if (pf.enough) {
             if (statusEl) {
-                statusEl.className = 'font-extrabold px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-400';
-                statusEl.textContent = 'Espace suffisant';
+                if (alreadyZips.length > 0) {
+                    statusEl.className = 'font-extrabold px-2 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-400';
+                    statusEl.textContent = `${alreadyZips.length} .zip déjà importé(s)`;
+                } else {
+                    statusEl.className = 'font-extrabold px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-400';
+                    statusEl.textContent = 'Espace suffisant';
+                }
             }
             if (detailsEl) {
-                detailsEl.textContent = `${countLabel} — Requis : ~${reqTxt} · Libre : ${freeTxt}.`;
+                detailsEl.textContent = `${countLabel} — Requis : ~${reqTxt} · Libre : ${freeTxt}.${alreadyNotice}`;
             }
         } else {
             if (statusEl) {
@@ -297,7 +336,7 @@ async function runWizardPreflightCheck() {
                 const warnText = (pf.warnings && pf.warnings.length)
                     ? pf.warnings.join(' ')
                     : `${countLabel} — Requis : ~${reqTxt} · Libre : ${freeTxt}.`;
-                detailsEl.textContent = warnText;
+                detailsEl.textContent = `${warnText}${alreadyNotice}`;
             }
         }
         return pf;
@@ -418,8 +457,13 @@ function prepareImportStep3(headerText, subtitleText, isGoogle) {
         backBtn.setAttribute('onclick', `showImportStep(${isGoogle ? 2 : 1})`);
     }
     const isStandard = (wizardImportSourceType === 'STANDARD_FOLDER');
+    const canMoveFiles = (wizardImportSourceType === 'STANDARD_FOLDER' || wizardImportSourceType === 'TAKEOUT_FOLDER');
+    const rowMove = document.getElementById('row-opt-move-files');
     if (rowAlb) {
         rowAlb.classList.toggle('hidden', !isStandard);
+    }
+    if (rowMove) {
+        rowMove.classList.toggle('hidden', !canMoveFiles);
     }
     if (rowTakeoutArch) {
         rowTakeoutArch.classList.toggle('hidden', isStandard);
@@ -473,25 +517,42 @@ async function handleSelectedFilesInput(fileList) {
     }
 }
 
-async function confirmWizardImport(forceSpace = false) {
+async function confirmWizardImport(forceSpace = false, alreadyZipsAction = null) {
     if (!wizardSelectedPaths.length) {
         showAppToast("Veuillez conserver ou ajouter au moins une source à importer.", 'info');
         return;
     }
-    if (!forceSpace) {
-        const pf = _lastWizardPreflight || await runWizardPreflightCheck();
-        if (pf && pf.enough === false) {
-            const confirmBar = document.getElementById('wiz-space-confirm-bar');
-            const confirmMsg = document.getElementById('wiz-space-confirm-msg');
-            if (confirmMsg) {
-                confirmMsg.textContent = (pf.warnings && pf.warnings.length)
-                    ? pf.warnings.join(' ')
-                    : "L'espace libre sur le lecteur cible risque de provoquer une erreur pendant l'import.";
-            }
-            if (confirmBar) confirmBar.classList.remove('hidden');
-            return;
+    const pf = _lastWizardPreflight || await runWizardPreflightCheck();
+    if (!forceSpace && pf && pf.enough === false) {
+        const confirmBar = document.getElementById('wiz-space-confirm-bar');
+        const confirmMsg = document.getElementById('wiz-space-confirm-msg');
+        if (confirmMsg) {
+            confirmMsg.textContent = (pf.warnings && pf.warnings.length)
+                ? pf.warnings.join(' ')
+                : "L'espace libre sur le lecteur cible risque de provoquer une erreur pendant l'import.";
         }
+        if (confirmBar) confirmBar.classList.remove('hidden');
+        return;
     }
+    const alreadyZips = (wizardImportSourceType === 'TAKEOUT_ZIPS' && pf && Array.isArray(pf.already_imported_zips))
+        ? pf.already_imported_zips
+        : [];
+    if (alreadyZips.length > 0 && !alreadyZipsAction) {
+        const azBar = document.getElementById('wiz-already-zips-confirm-bar');
+        const azMsg = document.getElementById('wiz-already-zips-confirm-msg');
+        if (azMsg) {
+            azMsg.textContent = `${alreadyZips.length} archive(s) .zip ont déjà été importées dans cette bibliothèque (${alreadyZips.slice(0, 2).join(', ')}${alreadyZips.length > 2 ? ', …' : ''}). Voulez-vous les importer quand même ?`;
+        }
+        if (azBar) azBar.classList.remove('hidden');
+        return;
+    }
+    if (alreadyZipsAction === 'skip' && pf && Number(pf.zip_count || 0) <= alreadyZips.length) {
+        cancelWizardSpaceConfirm();
+        closeImportWizard();
+        showAppToast("Toutes les archives sélectionnées ont déjà été importées.", 'info');
+        return;
+    }
+    const forceReimport = (alreadyZipsAction === 'force');
     cancelWizardSpaceConfirm();
     const customAlbumName = (document.getElementById('wiz-album-name-input')?.value || '').trim();
     closeImportWizard();
@@ -547,6 +608,8 @@ async function confirmWizardImport(forceSpace = false) {
             takeout_keep_structure: takeoutKeepStruct,
             takeout_wrap_google_album: takeoutWrapGoogle,
             create_album: Boolean(wizardOptCreateAlbum),
+            move_files: Boolean(wizardOptMoveFiles),
+            force_reimport: Boolean(forceReimport),
             album_mode: wizardOptCreateAlbum ? wizardSubfolderMode : 'NONE',
             album_name: customAlbumName,
             subfolder_rules: wizardDetectedSubfolders.map(sf => ({

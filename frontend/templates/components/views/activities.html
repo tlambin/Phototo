@@ -83,6 +83,28 @@
                         <svg class="w-4 h-4 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
                     </div>
                 </button>
+
+                <button id="btn-takeout-activities" type="button" onclick="openActivitiesSubpage('takeout')" title="Historique et suivi des archives Google Takeout"
+                        class="w-full ui-card hover:bg-[var(--bg-hover)] rounded-3xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition cursor-pointer text-left group">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-9 h-9 rounded-2xl ui-pill flex items-center justify-center shrink-0 opacity-85">
+                            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M21.35 11.1H12v3.2h5.35c-.25 1.4-1.05 2.6-2.25 3.4v2.8h3.6c2.1-1.95 3.35-4.8 3.35-8.2 0-.65-.05-1.25-.15-1.8z"/>
+                                <path d="M12 22c3.05 0 5.6-1 7.45-2.75l-3.6-2.8c-1 .68-2.3 1.08-3.85 1.08-2.95 0-5.45-2-6.35-4.68H1.95v2.9C3.8 19.45 7.6 22 12 22z"/>
+                                <path d="M5.65 12.85c-.23-.68-.36-1.4-.36-2.15s.13-1.47.36-2.15v-2.9H1.95C1.2 7.15.75 8.85.75 10.7s.45 3.55 1.2 5.05l3.7-2.9z"/>
+                                <path d="M12 5.47c1.66 0 3.15.57 4.32 1.69l3.24-3.24C17.6 2.1 15.05 1.2 12 1.2 7.6 1.2 3.8 3.75 1.95 7.45l3.7 2.9C6.55 7.47 9.05 5.47 12 5.47z"/>
+                            </svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-extrabold leading-tight">Google Takeout</div>
+                            <div class="text-[11px] opacity-60">Historique des archives .zip utilisées, échecs et relances ciblées.</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span id="act-takeout-hub-count" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold">0</span>
+                        <svg class="w-4 h-4 opacity-50 group-hover:opacity-90 group-hover:translate-x-0.5 transition" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                    </div>
+                </button>
             </div>
 
             <!-- 3. Médias & Fichiers -->
@@ -171,6 +193,51 @@
                 <div id="activities-corrupted-list" class="space-y-2">
                     <div class="ui-pill rounded-2xl p-4 text-center text-xs font-semibold opacity-60">
                         Aucun fichier corrompu, tronqué ou incomplet détecté.
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- SOUS-PAGE : GOOGLE TAKEOUT -->
+        <div id="activities-subpage-takeout" class="hidden space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 min-h-[44px]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button id="btn-back-from-takeout" type="button" onclick="openActivitiesSubpage('hub')"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer shrink-0">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span>Activités</span>
+                    </button>
+                    <h2 class="text-2xl font-extrabold tracking-tight leading-none truncate">Google Takeout</h2>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button id="act-takeout-retry-failed-btn" type="button" onclick="retryTakeoutZip('')"
+                            class="hidden plum-btn rounded-full px-3.5 py-1.5 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                        <span>Relancer les échecs</span>
+                    </button>
+                    <button type="button" onclick="loadActivitiesTakeout()" title="Actualiser la liste"
+                            class="ui-card hover:bg-[var(--bg-hover)] rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                        <span>Actualiser</span>
+                    </button>
+                    <button id="btn-clear-takeout-history" type="button" onclick="clearTakeoutHistory()" title="Effacer l'historique des archives"
+                            class="hidden ui-card hover:bg-[var(--bg-hover)] hover:text-rose-500 rounded-full px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                        <span>Tout effacer</span>
+                    </button>
+                </div>
+            </div>
+
+            <section class="ui-card rounded-3xl p-5 shadow-sm space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <h3 class="text-sm font-extrabold leading-tight">Archives .zip traitées</h3>
+                        <p class="text-[11px] opacity-60">Trace conservée même après le nettoyage automatique des sources.</p>
+                    </div>
+                    <span id="act-takeout-summary" class="ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold shrink-0">0</span>
+                </div>
+                <div id="activities-takeout-list" class="space-y-2">
+                    <div class="ui-pill rounded-2xl p-4 text-center text-xs font-semibold opacity-60">
+                        Aucune archive Google Takeout enregistrée pour cette bibliothèque.
                     </div>
                 </div>
             </section>

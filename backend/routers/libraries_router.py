@@ -52,6 +52,27 @@ IGNORED_INTERNAL_DIRS = {
 }
 
 
+def _is_ignored_internal_path(file_p: Path, dest_dir: Path, scan_root: Path | None = None) -> bool:
+    """Ignore uniquement les sous-dossiers internes Phototo/Corbeille de la bibliothèque ou du dossier scanné."""
+    try:
+        resolved_file = file_p.resolve()
+        resolved_dest = dest_dir.resolve()
+        for internal_name in IGNORED_INTERNAL_DIRS:
+            internal_dir = resolved_dest / internal_name
+            if resolved_file == internal_dir or internal_dir in resolved_file.parents:
+                return True
+    except Exception:
+        pass
+    if scan_root is not None:
+        try:
+            rel_parts = file_p.resolve().relative_to(scan_root.resolve()).parts[:-1]
+            if any(part in IGNORED_INTERNAL_DIRS for part in rel_parts):
+                return True
+        except Exception:
+            pass
+    return False
+
+
 class CreateLibraryPayload(BaseModel):
     name: str
     source_type: str
@@ -102,6 +123,8 @@ class AddImportSourcesPayload(BaseModel):
     takeout_wrap_google_album: bool = False
     takeout_album_copy_mode: str = "ALBUMS_ONLY"
     create_album: bool = False
+    move_files: bool = False
+    force_reimport: bool = False
     album_mode: str = "SINGLE"
     album_name: str = ""
     subfolder_rules: list[SubfolderRuleItem] = []
@@ -305,18 +328,41 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
 
     if payload.source_type in ("TAKEOUT_FOLDER", "TAKEOUT_ZIPS"):
         existing_paths = lib.get("source_paths", [])
+        existing_archives = lib.get("takeout_archives", [])
         existing_type = str(lib.get("source_type") or "").upper()
-        if existing_paths and existing_type and ((existing_type == "TAKEOUT_ZIPS") != (payload.source_type == "TAKEOUT_ZIPS")):
-            raise HTTPException(
-                400,
-                "Impossible de mélanger des archives ZIP Takeout et des dossiers dans la même bibliothèque. Créez une nouvelle bibliothèque.",
-            )
-        lib["source_paths"] = list(dict.fromkeys([*existing_paths, *clean_new_paths]))
+        if (existing_paths or existing_archives) and existing_type and ((existing_type == "TAKEOUT_ZIPS") != (payload.source_type == "TAKEOUT_ZIPS")):
+            if existing_archives or any(str(p).lower().endswith(".zip") for p in existing_paths):
+                raise HTTPException(
+                    400,
+                    "Impossible de mélanger des archives ZIP Takeout et des dossiers dans la même bibliothèque. Créez une nouvelle bibliothèque.",
+                )
+        if payload.source_type == "TAKEOUT_ZIPS":
+            zip_inputs = [p for p in clean_new_paths if p.lower().endswith(".zip")]
+            dir_inputs = [p for p in clean_new_paths if not p.lower().endswith(".zip")]
+            lib["takeout_archives"] = list(dict.fromkeys([*existing_archives, *zip_inputs]))
+            lib["source_paths"] = list(dict.fromkeys([*existing_paths, *dir_inputs])) or [lib.get("dest_dir", "")]
+        else:
+            lib["source_paths"] = list(dict.fromkeys([*existing_paths, *clean_new_paths]))
         lib["source_type"] = payload.source_type
         lib["is_takeout"] = True
         opts = lib.setdefault("options", {})
         opts["fix_takeout_json_metadata"] = payload.fix_takeout_json_metadata
         opts["delete_zips_progressively"] = payload.delete_zips_progressively
+        opts["move_files"] = bool(payload.move_files) if payload.source_type == "TAKEOUT_FOLDER" else False
+        if payload.source_type == "TAKEOUT_ZIPS" and payload.force_reimport and clean_new_paths:
+            db_p_str = lib.get("db_path")
+            if db_p_str and Path(db_p_str).exists():
+                try:
+                    c_reset = sqlite3.connect(db_p_str, timeout=15.0)
+                    try:
+                        for zp in clean_new_paths:
+                            zp_norm = os.path.normcase(os.path.normpath(zp))
+                            c_reset.execute("DELETE FROM extracted_zips WHERE zip_path IN (?, ?)", (zp, zp_norm))
+                        c_reset.commit()
+                    finally:
+                        c_reset.close()
+                except Exception:
+                    pass
         keep_struct, wrap_google = resolve_takeout_architecture_flags({
             "takeout_architecture": payload.takeout_architecture,
             "takeout_keep_structure": payload.takeout_keep_structure,
@@ -328,6 +374,7 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
         save_libraries(cfg)
         return {"status": "takeout_sources_added", "imported_count": 0}
 
+    now_t = time.time()
     with STATE._lock:
         if STATE.is_running:
             raise HTTPException(409, "Une tâche ou importation est déjà en cours. Mettez-la en pause ou attendez la fin.")
@@ -336,12 +383,20 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
         STATE.stop_requested = False
         STATE.cancel_requested = False
         STATE.active_task = "INGEST"
-        STATE.current_step = "Analyse du dossier à importer..."
+        STATE.library_name = lib.get("name", "")
+        STATE.current_step = "Importation des médias..."
+        STATE.current_item = ""
         STATE.processed_items = 0
         STATE.total_items = 0
         STATE.percent = 0
-        STATE.speed_text = "-- Mo/s"
-        STATE.eta_text = "--:--"
+        STATE.speed_text = ""
+        STATE.eta_text = ""
+        STATE.current_failed_files = []
+        STATE._ingestion_recorded = False
+        STATE._step_start_ts = now_t
+        STATE.step_started_at = now_t
+        STATE.last_progress_at = now_t
+        STATE._last_progress_emit_mono = 0.0
 
     db_path, dest_dir = get_active_db_and_dest()
     rules_map: dict[str, SubfolderRuleItem] = {
@@ -373,18 +428,27 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
             candidate_files: list[tuple[Path, str | None]] = []
             for folder_str in clean_new_paths:
                 folder_p = Path(folder_str)
-                if not folder_p.exists() or not folder_p.is_dir():
+                if not folder_p.exists():
                     failed_imports.append({
                         "path": str(folder_p).replace("\\", "/"),
                         "name": folder_p.name or str(folder_p),
-                        "reason": "Dossier source introuvable ou inaccessible",
+                        "reason": "Fichier ou dossier source introuvable ou inaccessible",
                     })
+                    continue
+
+                if folder_p.is_file():
+                    if folder_p.suffix.lower() in MEDIA_IMPORT_EXTS and not _is_ignored_internal_path(folder_p, dest_dir):
+                        effective_album = (payload.album_name.strip() or None) if (payload.create_album and payload.album_mode == "SINGLE") else None
+                        candidate_files.append((folder_p, effective_album))
+                    continue
+
+                if not folder_p.is_dir():
                     continue
 
                 for file_p in folder_p.rglob("*"):
                     if not file_p.is_file() or file_p.suffix.lower() not in MEDIA_IMPORT_EXTS:
                         continue
-                    if any(part in IGNORED_INTERNAL_DIRS for part in file_p.parts):
+                    if _is_ignored_internal_path(file_p, dest_dir, scan_root=folder_p):
                         continue
 
                     parent_key = os.path.normcase(str(file_p.parent.resolve()))
@@ -491,12 +555,15 @@ def api_import_add_sources(payload: AddImportSourcesPayload):
                         final_dest = cand
                     if not final_dest.exists():
                         try:
-                            shutil.copy2(str(file_p), str(final_dest))
+                            if payload.move_files:
+                                shutil.move(str(file_p), str(final_dest))
+                            else:
+                                shutil.copy2(str(file_p), str(final_dest))
                         except Exception as copy_err:
                             failed_imports.append({
                                 "path": src_str.replace("\\", "/"),
                                 "name": file_p.name,
-                                "reason": f"Copie impossible : {translate_runtime_error(copy_err)}",
+                                "reason": f"{'Déplacement' if payload.move_files else 'Copie'} impossible : {translate_runtime_error(copy_err)}",
                             })
                             continue
 
@@ -648,7 +715,7 @@ def api_update_library(payload: dict):
 
     if "is_takeout" in payload:
         is_takeout_flag = bool(payload.get("is_takeout"))
-        has_zips = any(str(p).lower().endswith(".zip") for p in (entry.get("source_paths") or []))
+        has_zips = bool(entry.get("takeout_archives")) or any(str(p).lower().endswith(".zip") for p in (entry.get("source_paths") or []))
         effective_takeout = is_takeout_flag or has_zips
         entry["is_takeout"] = effective_takeout
         entry["source_type"] = "TAKEOUT_ZIPS" if has_zips else ("TAKEOUT_FOLDER" if effective_takeout else "STANDARD_FOLDER")
@@ -702,6 +769,23 @@ def api_remove_library_source(payload: RemoveLibrarySourcePayload):
 
     rem_clean = str(Path(payload.remove_source.strip()))
     rem_norm = rem_clean.rstrip("\\/").lower()
+
+    if rem_norm.endswith(".zip"):
+        existing_zips = [str(Path(p)) for p in (entry.get("takeout_archives") or []) if str(p).strip()]
+        existing_src = [str(Path(p)) for p in (entry.get("source_paths") or []) if str(p).strip()]
+        zip_norms = {p.rstrip("\\/").lower() for p in existing_zips}
+        src_norms = {p.rstrip("\\/").lower() for p in existing_src}
+        if rem_norm not in zip_norms and rem_norm not in src_norms:
+            raise HTTPException(400, "Archive Google Takeout introuvable dans cette bibliothèque.")
+        remaining_zips = [p for p in existing_zips if p.rstrip("\\/").lower() != rem_norm]
+        remaining_src = [p for p in existing_src if p.rstrip("\\/").lower() != rem_norm]
+        if not remaining_src and entry.get("dest_dir"):
+            remaining_src = [str(entry["dest_dir"])]
+        entry["takeout_archives"] = remaining_zips
+        entry["source_paths"] = remaining_src
+        save_libraries(cfg)
+        return {"status": "ok", "source_paths": remaining_src, "takeout_archives": remaining_zips, "dest_dir": entry.get("dest_dir", "")}
+
     existing = [str(Path(p)) for p in (entry.get("source_paths") or []) if str(p).strip()]
     existing_norms = {p.rstrip("\\/").lower() for p in existing}
     if rem_norm not in existing_norms:
@@ -1208,6 +1292,13 @@ def api_quick_import(payload: QuickImportPayload):
 
     if active_name and active_name in libs:
         lib = libs[active_name]
+        if payload.source_type == "STANDARD_FOLDER":
+            return api_import_add_sources(AddImportSourcesPayload(
+                source_type="STANDARD_FOLDER",
+                source_paths=clean_paths,
+                create_album=False,
+                album_mode="NONE",
+            ))
         lib["source_type"] = payload.source_type
         lib["is_takeout"] = payload.source_type in ("TAKEOUT_FOLDER", "TAKEOUT_ZIPS")
         lib["source_paths"] = list(dict.fromkeys([*lib.get("source_paths", []), *clean_paths]))
@@ -1215,6 +1306,7 @@ def api_quick_import(payload: QuickImportPayload):
         lib["options"]["fix_takeout_json_metadata"] = payload.fix_metadata
         lib["options"]["delete_zips_progressively"] = payload.delete_zips
         save_libraries(cfg)
+        return start_specific_task("INGEST")
     else:
         default_dest = str((Path(clean_paths[0]).parent / "Phototo_Bibliotheque").resolve())
         register_library(
@@ -1235,7 +1327,8 @@ def api_quick_import(payload: QuickImportPayload):
 @router.post("/api/import/upload_files")
 def api_upload_dropped_files(files: list[UploadFile] = File(...)):
     _, dest_dir = get_active_db_and_dest()
-    drop_dir = dest_dir / "Import_Direct"
+    now_dt = datetime.now()
+    drop_dir = dest_dir / now_dt.strftime("%Y") / fusion.MOIS_FR[now_dt.month]
     drop_dir.mkdir(parents=True, exist_ok=True)
 
     saved_paths = []
@@ -1261,9 +1354,19 @@ def api_upload_dropped_files(files: list[UploadFile] = File(...)):
     if not saved_paths:
         raise HTTPException(400, "Aucun fichier valide reçu.")
 
+    cfg = load_libraries()
+    active_name = cfg.get("active_library")
+    if active_name and active_name in cfg.get("libraries", {}):
+        return api_import_add_sources(AddImportSourcesPayload(
+            source_type="STANDARD_FOLDER",
+            source_paths=saved_paths,
+            create_album=False,
+            album_mode="NONE",
+        ))
+
     return api_quick_import(QuickImportPayload(
         source_type="STANDARD_FOLDER",
-        paths=[str(drop_dir)],
+        paths=saved_paths,
         fix_metadata=False,
         delete_zips=False
     ))
@@ -1385,28 +1488,42 @@ def _inspect_disk_preflight(
     compressed_bytes = 0
     uncompressed_bytes = 0
     largest_zip_bytes = 0
+    already_imported_zips: list[str] = []
 
     if source_type == "TAKEOUT_ZIPS":
         zips = collect_zip_files(clean_sources)
         done_zips: set[str] = set()
-        if only_pending_zips and db_path and Path(db_path).exists():
+        if db_path and Path(db_path).exists():
             try:
                 conn = sqlite3.connect(db_path, timeout=10.0)
                 try:
                     cur = conn.cursor()
                     for row in cur.execute("SELECT zip_path FROM extracted_zips WHERE status IN ('EXTRACTED', 'DONE')"):
-                        done_zips.add(os.path.normcase(str(Path(row[0]).resolve())))
+                        raw_zp = str(row[0] or "")
+                        if raw_zp:
+                            done_zips.add(os.path.normcase(os.path.normpath(raw_zp)))
+                            try:
+                                done_zips.add(os.path.normcase(str(Path(raw_zp).resolve())))
+                            except OSError:
+                                pass
                 finally:
                     conn.close()
             except Exception:
                 pass
 
         for zp in zips:
+            is_done_zip = False
             try:
-                if os.path.normcase(str(zp.resolve())) in done_zips:
-                    continue
+                is_done_zip = (
+                    os.path.normcase(os.path.normpath(str(zp))) in done_zips
+                    or os.path.normcase(str(zp.resolve())) in done_zips
+                )
             except OSError:
                 pass
+            if is_done_zip:
+                already_imported_zips.append(zp.name)
+                if only_pending_zips:
+                    continue
             zip_count += 1
             try:
                 compressed_bytes += zp.stat().st_size
@@ -1478,6 +1595,7 @@ def _inspect_disk_preflight(
         "same_volume": same_volume,
         "enough": enough,
         "warnings": warnings,
+        "already_imported_zips": already_imported_zips,
     }
 
 

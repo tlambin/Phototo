@@ -821,3 +821,26 @@ def cancel_paused_activity_entry(activity_id: int) -> list[dict]:
             conn.commit()
             return _read_activity_entries_from_conn(conn)
     return []
+
+
+def abandon_activity_entry(activity_id: int) -> list[dict]:
+    """Mark a stopped, paused, or failed activity as abandoned so it is no longer offered to resume/retry."""
+    db_p, _ = get_active_db_and_dest()
+    if db_p.exists():
+        with db_session() as conn:
+            _ensure_activity_history_table(conn)
+            conn.execute(
+                """
+                UPDATE activity_history
+                SET status = 'abandoned',
+                    reason = CASE
+                        WHEN COALESCE(TRIM(reason), '') = '' THEN 'Tâche abandonnée par l''utilisateur'
+                        ELSE reason
+                    END
+                WHERE activity_id = ? AND status IN ('paused', 'error', 'partial')
+                """,
+                (int(activity_id),),
+            )
+            conn.commit()
+            return _read_activity_entries_from_conn(conn)
+    return []

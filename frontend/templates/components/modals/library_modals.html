@@ -122,7 +122,15 @@
                 <span class="text-xs font-extrabold shrink-0">Sources de la bibliothèque :</span>
                 <span id="lib-edit-sources-count" class="ui-pill px-2 py-0.5 rounded-full text-[10px] font-extrabold">0</span>
             </div>
-            <div id="lib-edit-sources-list" class="max-h-28 overflow-y-auto no-scrollbar space-y-1.5"></div>
+            <div id="lib-edit-sources-list" class="max-h-40 overflow-y-auto no-scrollbar space-y-1.5"></div>
+
+            <div id="lib-edit-takeout-section" class="hidden space-y-2 pt-1.5 border-t border-current/10">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold shrink-0">Archives Google Takeout :</span>
+                    <span id="lib-edit-takeout-count" class="ui-pill px-2 py-0.5 rounded-full text-[10px] font-extrabold">0</span>
+                </div>
+                <div id="lib-edit-takeout-list" class="max-h-28 overflow-y-auto no-scrollbar space-y-1.5"></div>
+            </div>
 
             <div class="grid grid-cols-2 gap-2 pt-0.5">
                 <button type="button" onclick="pickLibraryFolder('edit', false)" title="Ajouter un dossier existant"
@@ -207,7 +215,7 @@
         </div>
 
         <div class="space-y-1.5">
-            <p class="text-xs font-bold leading-relaxed">Êtes-vous sûr de vouloir retirer ce dossier source ?</p>
+            <p id="lib-remove-src-question" class="text-xs font-bold leading-relaxed">Êtes-vous sûr de vouloir retirer ce dossier source ?</p>
             <div id="lib-remove-src-path" class="ui-pill rounded-xl px-3 py-1.5 text-[11px] font-bold truncate opacity-80"></div>
         </div>
 

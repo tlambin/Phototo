@@ -1976,6 +1976,9 @@ function _statusBadgeSvg(status) {
     if (status === 'partial') {
         return '<span class="w-5 h-5 rounded-full bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0 mt-0.5"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>';
     }
+    if (status === 'abandoned') {
+        return '<span class="w-5 h-5 rounded-full bg-slate-500/15 text-slate-400 flex items-center justify-center shrink-0 mt-0.5"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg></span>';
+    }
     return '<span class="w-5 h-5 rounded-full bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0 mt-0.5"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span>';
 }
 
@@ -2191,20 +2194,23 @@ let _activitiesConsoleOpen = false;
 let _activitiesSubpage = 'hub';
 
 function openActivitiesSubpage(page = 'hub') {
-    const valid = ['hub', 'corrupted', 'history', 'errors'].includes(page) ? page : 'hub';
+    const valid = ['hub', 'corrupted', 'history', 'errors', 'takeout'].includes(page) ? page : 'hub';
     _activitiesSubpage = valid;
     const hub = document.getElementById('activities-hub-view');
     const subCorrupted = document.getElementById('activities-subpage-corrupted');
     const subHistory = document.getElementById('activities-subpage-history');
     const subErrors = document.getElementById('activities-subpage-errors');
+    const subTakeout = document.getElementById('activities-subpage-takeout');
     if (hub) hub.classList.toggle('hidden', valid !== 'hub');
     if (subCorrupted) subCorrupted.classList.toggle('hidden', valid !== 'corrupted');
     if (subHistory) subHistory.classList.toggle('hidden', valid !== 'history');
     if (subErrors) subErrors.classList.toggle('hidden', valid !== 'errors');
+    if (subTakeout) subTakeout.classList.toggle('hidden', valid !== 'takeout');
     const scroller = document.getElementById('main-scroll-container');
     if (scroller) scroller.scrollTop = 0;
     if (valid === 'corrupted' || valid === 'errors') loadActivitiesErrors();
     if (valid === 'history') loadActivitiesHistory();
+    if (valid === 'takeout') loadActivitiesTakeout();
 }
 
 async function loadActivitiesHistory() {
@@ -2216,6 +2222,114 @@ async function loadActivitiesHistory() {
         }
     } catch (_) {}
     loadActivitiesErrors();
+    loadActivitiesTakeout();
+}
+
+async function loadActivitiesTakeout() {
+    try {
+        const res = await fetch('/api/activities/takeout');
+        if (!res.ok) return;
+        const d = await res.json();
+        renderActivitiesTakeout(d.zips || []);
+    } catch (_) {}
+}
+
+function renderActivitiesTakeout(zips) {
+    const list = Array.isArray(zips) ? zips : [];
+    const doneCnt = list.filter(z => z.status === 'DONE').length;
+    const failedCnt = list.length - doneCnt;
+
+    const hubCntEl = document.getElementById('act-takeout-hub-count');
+    if (hubCntEl) {
+        hubCntEl.textContent = failedCnt > 0 ? `${doneCnt}/${list.length} · ${failedCnt} échec${failedCnt > 1 ? 's' : ''}` : String(list.length);
+        hubCntEl.className = failedCnt > 0
+            ? 'ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-amber-400'
+            : 'ui-pill px-2.5 py-0.5 rounded-full text-[11px] font-extrabold';
+    }
+    const sumEl = document.getElementById('act-takeout-summary');
+    if (sumEl) {
+        sumEl.textContent = list.length ? `${doneCnt} réussie(s) · ${failedCnt} incomplète(s)` : '0';
+    }
+    const retryAllBtn = document.getElementById('act-takeout-retry-failed-btn');
+    if (retryAllBtn) retryAllBtn.classList.toggle('hidden', failedCnt === 0);
+    const clearBtn = document.getElementById('btn-clear-takeout-history');
+    if (clearBtn) clearBtn.classList.toggle('hidden', list.length === 0);
+
+    const box = document.getElementById('activities-takeout-list');
+    if (!box) return;
+    if (!list.length) {
+        box.innerHTML = `<div class="ui-pill rounded-2xl p-4 text-center text-xs font-semibold opacity-60">Aucune archive Google Takeout enregistrée pour cette bibliothèque.</div>`;
+        return;
+    }
+
+    box.innerHTML = list.map(z => {
+        const isDone = z.status === 'DONE';
+        const isExtracted = z.status === 'EXTRACTED';
+        const badgeCls = isDone ? 'text-emerald-500' : (isExtracted ? 'text-amber-500' : 'text-rose-500');
+        const badgeLbl = isDone ? 'Terminé' : (isExtracted ? 'Incomplet' : (z.status || 'Échec'));
+        const sizeMb = (Number(z.extracted_bytes || 0) / (1024 * 1024)).toFixed(1);
+        const dtTxt = z.updated_at ? _formatActivityDateTime(z.updated_at) : '--';
+        const encodedZp = encodeURIComponent(z.zip_path || '');
+        const actionBtn = z.exists
+            ? `<button type="button" onclick="retryTakeoutZip(decodeURIComponent('${encodedZp}'))"
+                       class="ui-card hover:bg-[var(--bg-hover)] ${isDone ? 'hover:text-sky-400' : 'hover:text-emerald-500'} px-3 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0">
+                   <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                   <span>${isDone ? 'Réimporter' : 'Relancer'}</span>
+               </button>`
+            : `<span class="text-[10px] font-semibold opacity-50 shrink-0">Introuvable sur disque</span>`;
+
+        return `
+        <div class="ui-pill rounded-2xl p-3.5 flex items-center justify-between gap-3">
+            <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-extrabold text-xs truncate">${escapeHtml(z.name || z.zip_path)}</span>
+                    <span class="ui-card px-2 py-0.5 rounded-full text-[10px] font-extrabold ${badgeCls}">${badgeLbl}</span>
+                </div>
+                <div class="text-[10px] font-mono opacity-55 truncate" title="${escapeHtml(z.zip_path)}">${escapeHtml(z.zip_path)}</div>
+                <div class="text-[10px] opacity-60 font-semibold">${escapeHtml(dtTxt)} · ${sizeMb} Mo extraits</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                ${actionBtn}
+                <button type="button" onclick="deleteTakeoutHistoryEntry(decodeURIComponent('${encodedZp}'))" title="Supprimer de l'historique"
+                        class="w-6 h-6 rounded-full hover:bg-[var(--bg-hover)] hover:text-rose-500 flex items-center justify-center text-xs font-extrabold opacity-55 hover:opacity-100 transition cursor-pointer shrink-0">✕</button>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+async function retryTakeoutZip(zipPath) {
+    try {
+        const res = await fetch('/api/activities/takeout/retry', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ zip_path: zipPath || '' }),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            showAppToast(err.detail || "Impossible de relancer cette archive.", 'error');
+            return;
+        }
+        const taskPop = document.getElementById('task-popover');
+        if (taskPop) taskPop.classList.remove('hidden');
+        if (typeof triggerPipelinePollSoon === 'function') triggerPipelinePollSoon(80);
+    } catch (_) {}
+}
+
+async function deleteTakeoutHistoryEntry(zipPath) {
+    try {
+        const res = await fetch(`/api/activities/takeout?zip_path=${encodeURIComponent(zipPath || '')}`, { method: 'DELETE' });
+        if (res.ok) {
+            const d = await res.json();
+            renderActivitiesTakeout(d.zips || []);
+        }
+    } catch (_) {}
+}
+
+async function clearTakeoutHistory() {
+    try {
+        const res = await fetch('/api/activities/takeout', { method: 'DELETE' });
+        if (res.ok) renderActivitiesTakeout([]);
+    } catch (_) {}
 }
 
 async function loadActivitiesErrors() {
@@ -2780,6 +2894,32 @@ async function resumeOrRetryActivity(activityId, e) {
     } catch (_) {}
 }
 
+async function abandonActivityEntry(activityId, e) {
+    if (e) e.stopPropagation();
+    clientPausedTask = '';
+    try {
+        const res = await fetch(`/api/activities/${encodeURIComponent(activityId)}/abandon`, {method: 'POST'});
+        if (res.ok) {
+            const d = await res.json();
+            renderActivitiesHistory(d.activities || []);
+        }
+    } catch (_) {}
+}
+
+async function abandonCurrentActivity(e) {
+    if (e) e.stopPropagation();
+    clientPausedTask = '';
+    lastSeenActiveTask = '';
+    try {
+        const pausedFromDb = _findActivePausedActivityFromHistory(_latestActivitiesCache);
+        if (pausedFromDb) {
+            await abandonActivityEntry(pausedFromDb.activity_id);
+        }
+        await fetch('/api/pipeline/dismiss', {method: 'POST'});
+        if (typeof triggerPipelinePollSoon === 'function') triggerPipelinePollSoon(50);
+    } catch (_) {}
+}
+
 const ACTIVITY_GROUP_OPS = new Set(['INGEST', 'UNZIP', 'IMPORT', 'METADATA', 'MEDIA_ROTATE', 'MEDIA_GPS']);
 const ACTIVITY_GROUP_AI = new Set(['FACES', 'OCR', 'DEDUP', 'SIMILAR', 'CLIP', 'AI_REINDEX', 'BLUR', 'ROTATION', 'SUGGESTIONS']);
 const RESUMABLE_ACTIVITY_TYPES = new Set(['INGEST', 'UNZIP', 'IMPORT', 'METADATA', 'FACES', 'OCR', 'DEDUP', 'SIMILAR', 'CLIP', 'BLUR', 'ROTATION', 'SUGGESTIONS']);
@@ -2822,6 +2962,7 @@ function _buildSingleActivityCardHtml(a, opts = {}) {
         partial: { label: 'Partiel', cls: 'text-amber-500' },
         error: { label: 'Échec', cls: 'text-rose-500' },
         paused: { label: 'Interrompu', cls: 'text-amber-500' },
+        abandoned: { label: 'Abandonnée', cls: 'text-slate-400' },
     };
     const olderItems = Array.isArray(opts.olderItems) ? opts.olderItems : [];
     const isNested = Boolean(opts.isNested);
@@ -2850,6 +2991,11 @@ function _buildSingleActivityCardHtml(a, opts = {}) {
                    class="mt-2 ui-card hover:bg-[var(--bg-hover)] ${resumeHoverCls} px-3 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                <span>${resumeLbl}</span>
+           </button>
+           <button type="button" onclick="abandonActivityEntry(${aid}, event)"
+                   class="mt-2 ui-card hover:bg-[var(--bg-hover)] hover:text-rose-500 px-3 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
+               <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+               <span>Abandonner</span>
            </button>`
         : '';
 
@@ -3030,6 +3176,10 @@ function renderCurrentOrPendingActivity(st, activities) {
                 <button type="button" onclick="handlePipeActionButton()" class="ui-pill hover:bg-[var(--bg-hover)] hover:text-emerald-500 px-3.5 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
                     <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                     <span>Reprendre</span>
+                </button>
+                <button type="button" onclick="abandonCurrentActivity(event)" class="ui-pill hover:bg-[var(--bg-hover)] hover:text-rose-500 px-3.5 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    <span>Abandonner</span>
                 </button>`;
         }
 

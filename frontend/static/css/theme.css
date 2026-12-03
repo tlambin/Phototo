@@ -320,6 +320,22 @@ html:not([data-blur="off"]):not([data-style="solid"]):not([data-style="glass"]) 
   background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 100%);
   box-shadow: var(--shadow-glass), inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 }
+/* Fenêtres flottantes (modales et popovers) : même rendu verre dépoli fluide que #lib-menu-popover */
+html:not([data-blur="off"]):not([data-style="solid"]):not([data-style="glass"]) .fixed.inset-0[class*="backdrop-blur"]:not(#lightbox-modal):not(#studio-modal):not(#compare-modal) {
+  background-color: rgba(0, 0, 0, 0.22) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html:not([data-blur="off"]):not([data-style="solid"]):not([data-style="glass"]) :is(
+  .fixed.inset-0 > .ui-card,
+  #notif-popover,
+  #lib-menu-popover,
+  #task-popover > .ui-card,
+  #task-missing-meta-popover
+) {
+  backdrop-filter: blur(42px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(42px) saturate(185%) !important;
+}
 .ui-pill {
   background-color: var(--bg-pill);
   border: 1px solid var(--border-subtle);

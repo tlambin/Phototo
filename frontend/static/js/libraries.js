@@ -295,7 +295,15 @@ function _renderLibrarySourcesList(mode) {
         return;
     }
 
+    const isZipSource = (p) => /\.zip$/i.test(String(p || '').trim());
+    const folderItems = [];
+    const takeoutItems = [];
     folders.forEach((folderPath, idx) => {
+        if (isZipSource(folderPath)) takeoutItems.push({ folderPath, idx });
+        else folderItems.push({ folderPath, idx });
+    });
+
+    const _appendSourceRow = ({ folderPath, idx }, { isTakeoutZip = false, isFirstFolder = false, canPromote = false } = {}) => {
         const displayPath = folderPath.replace(/\\/g, '/');
         const row = document.createElement('div');
         row.className = 'ui-pill rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold';
@@ -303,7 +311,7 @@ function _renderLibrarySourcesList(mode) {
         const left = document.createElement('div');
         left.className = 'min-w-0 flex items-center gap-1.5 flex-1';
 
-        if (idx === 0 && folders.length > 1) {
+        if (isFirstFolder && (folderItems.length > 1 || takeoutItems.length > 0)) {
             const badge = document.createElement('span');
             badge.className = 'plum-btn px-1.5 py-0.5 rounded-full text-[9px] font-extrabold shrink-0';
             badge.textContent = 'Principale';
@@ -319,7 +327,7 @@ function _renderLibrarySourcesList(mode) {
         const actions = document.createElement('div');
         actions.className = 'flex items-center gap-1 shrink-0';
 
-        if (idx > 0) {
+        if (canPromote && !isTakeoutZip) {
             const starBtn = document.createElement('button');
             starBtn.type = 'button';
             starBtn.title = 'Définir comme source principale';
@@ -331,7 +339,7 @@ function _renderLibrarySourcesList(mode) {
 
         const remBtn = document.createElement('button');
         remBtn.type = 'button';
-        remBtn.title = 'Retirer ce dossier';
+        remBtn.title = isTakeoutZip ? 'Retirer cette archive' : 'Retirer ce dossier';
         remBtn.className = 'w-5 h-5 rounded-full hover:bg-rose-500/20 hover:text-rose-400 flex items-center justify-center text-[10px] shrink-0 transition cursor-pointer';
         remBtn.textContent = '✕';
         remBtn.onclick = () => removeLibrarySourceFolder(mode, idx);
@@ -340,7 +348,65 @@ function _renderLibrarySourcesList(mode) {
         row.appendChild(left);
         row.appendChild(actions);
         listEl.appendChild(row);
+    };
+
+    if (folderItems.length > 0 && takeoutItems.length > 0) {
+        const hdr = document.createElement('div');
+        hdr.className = 'text-[10px] font-extrabold uppercase tracking-wider opacity-55 px-1 pt-0.5';
+        hdr.textContent = `Dossiers sources (${folderItems.length})`;
+        listEl.appendChild(hdr);
+    }
+    folderItems.forEach((item, pos) => {
+        _appendSourceRow(item, {
+            isTakeoutZip: false,
+            isFirstFolder: pos === 0,
+            canPromote: pos > 0,
+        });
     });
+
+    if (takeoutItems.length > 0 && isCreate) {
+        const hdr = document.createElement('div');
+        hdr.className = 'text-[10px] font-extrabold uppercase tracking-wider opacity-55 px-1 pt-1.5';
+        hdr.textContent = `Archives Google Takeout (${takeoutItems.length})`;
+        listEl.appendChild(hdr);
+        takeoutItems.forEach((item) => {
+            _appendSourceRow(item, {
+                isTakeoutZip: true,
+                isFirstFolder: false,
+                canPromote: false,
+            });
+        });
+    }
+
+    if (!isCreate) {
+        const tSec = document.getElementById('lib-edit-takeout-section');
+        const tCount = document.getElementById('lib-edit-takeout-count');
+        const tList = document.getElementById('lib-edit-takeout-list');
+        if (countEl) countEl.textContent = String(folderItems.length);
+        if (tCount) tCount.textContent = String(pendingEditTakeoutArchives.length);
+        if (tSec) tSec.classList.toggle('hidden', pendingEditTakeoutArchives.length === 0);
+        if (tList) {
+            tList.innerHTML = '';
+            pendingEditTakeoutArchives.forEach((zipPath, zIdx) => {
+                const displayPath = String(zipPath || '').replace(/\\/g, '/');
+                const row = document.createElement('div');
+                row.className = 'ui-pill rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold';
+                const txt = document.createElement('span');
+                txt.className = 'truncate flex-1 min-w-0';
+                txt.title = displayPath;
+                txt.textContent = displayPath;
+                const remBtn = document.createElement('button');
+                remBtn.type = 'button';
+                remBtn.title = 'Retirer cette archive';
+                remBtn.className = 'w-5 h-5 rounded-full hover:bg-rose-500/20 hover:text-rose-400 flex items-center justify-center text-[10px] shrink-0 transition cursor-pointer';
+                remBtn.textContent = '✕';
+                remBtn.onclick = () => removeTakeoutArchiveSource(zIdx);
+                row.appendChild(txt);
+                row.appendChild(remBtn);
+                tList.appendChild(row);
+            });
+        }
+    }
 }
 
 function setPrimaryLibrarySource(mode, idx) {
@@ -352,7 +418,30 @@ function setPrimaryLibrarySource(mode, idx) {
 }
 
 let _savedEditLibFolders = new Set();
+let pendingEditTakeoutArchives = [];
 let _pendingRemoveSource = null;
+
+function removeTakeoutArchiveSource(zIdx) {
+    if (zIdx < 0 || zIdx >= pendingEditTakeoutArchives.length) return;
+    const path = pendingEditTakeoutArchives[zIdx];
+    const wasSaved = _savedEditLibFolders.has(_normalizeLibFolderKey(path)) || true;
+    _pendingRemoveSource = { mode: 'edit', idx: zIdx, path, wasSaved, isTakeoutArchive: true };
+
+    const questionEl = document.getElementById('lib-remove-src-question');
+    if (questionEl) {
+        questionEl.textContent = "Êtes-vous sûr de vouloir retirer cette archive Google Takeout ?";
+    }
+    const pathEl = document.getElementById('lib-remove-src-path');
+    if (pathEl) {
+        pathEl.textContent = path.replace(/\\/g, '/');
+        pathEl.title = path.replace(/\\/g, '/');
+    }
+    const transferBox = document.getElementById('lib-remove-transfer-box');
+    const transferChk = document.getElementById('lib-remove-transfer-chk');
+    if (transferBox) transferBox.classList.add('hidden');
+    if (transferChk) transferChk.checked = false;
+    showLibraryModalView('lib-view-remove-source');
+}
 
 function removeLibrarySourceFolder(mode, idx) {
     const folders = mode === 'create' ? pendingCreateLibFolders : pendingEditLibFolders;
@@ -363,9 +452,17 @@ function removeLibrarySourceFolder(mode, idx) {
     }
 
     const path = folders[idx];
-    const otherFolders = folders.filter((_, i) => i !== idx);
+    const isZip = /\.zip$/i.test(String(path || '').trim());
+    const otherFolders = folders.filter((p, i) => i !== idx && !/\.zip$/i.test(String(p || '').trim()));
     const wasSaved = mode === 'edit' && _savedEditLibFolders.has(_normalizeLibFolderKey(path));
     _pendingRemoveSource = { mode, idx, path, wasSaved };
+
+    const questionEl = document.getElementById('lib-remove-src-question');
+    if (questionEl) {
+        questionEl.textContent = isZip
+            ? "Êtes-vous sûr de vouloir retirer cette archive Google Takeout ?"
+            : "Êtes-vous sûr de vouloir retirer ce dossier source ?";
+    }
 
     const pathEl = document.getElementById('lib-remove-src-path');
     if (pathEl) {
@@ -376,7 +473,7 @@ function removeLibrarySourceFolder(mode, idx) {
     const transferBox = document.getElementById('lib-remove-transfer-box');
     const transferChk = document.getElementById('lib-remove-transfer-chk');
     const dstSel = document.getElementById('lib-remove-transfer-dst');
-    const canTransfer = mode === 'edit' && wasSaved && otherFolders.length > 0;
+    const canTransfer = !isZip && mode === 'edit' && wasSaved && otherFolders.length > 0;
     if (transferBox) transferBox.classList.toggle('hidden', !canTransfer);
     if (transferChk) transferChk.checked = false;
     if (dstSel) {
@@ -417,7 +514,7 @@ async function confirmRemoveLibrarySource() {
         if (!active) return;
         const transferChk = document.getElementById('lib-remove-transfer-chk');
         const dstSel = document.getElementById('lib-remove-transfer-dst');
-        const transferContent = Boolean(transferChk && transferChk.checked);
+        const transferContent = !_pendingRemoveSource.isTakeoutArchive && Boolean(transferChk && transferChk.checked);
         const targetSource = transferContent ? (dstSel?.value || '') : '';
 
         const res = await fetch('/api/libraries/remove_source', {
@@ -435,16 +532,23 @@ async function confirmRemoveLibrarySource() {
             showAppToast(err.detail || "Impossible de retirer cette source.", 'error');
             return;
         }
-        _savedEditLibFolders.delete(_normalizeLibFolderKey(path));
-        if (transferContent && targetSource) {
-            _savedEditLibFolders.add(_normalizeLibFolderKey(targetSource));
+        const d = await res.json();
+        if (_pendingRemoveSource.isTakeoutArchive) {
+            pendingEditTakeoutArchives = (Array.isArray(d.takeout_archives) ? d.takeout_archives : []).filter(Boolean);
+        } else {
+            pendingEditLibFolders = (Array.isArray(d.source_paths) ? d.source_paths : []).filter(p => Boolean(p) && !/\.zip$/i.test(p));
         }
+        _savedEditLibFolders = new Set([...pendingEditLibFolders, ...pendingEditTakeoutArchives].map(_normalizeLibFolderKey));
+        _pendingRemoveSource = null;
+        _renderLibrarySourcesList('edit');
+        showLibraryModalView('lib-view-edit');
         await loadLibrariesDropdown();
         if (transferContent) {
             await loadGalleryFilters();
             refreshActiveMediaView();
             loadStats();
         }
+        return;
     }
 
     if (idx >= 0 && idx < folders.length && folders[idx] === path) {
@@ -550,11 +654,17 @@ function openEditLibraryModal() {
         return openCreateLibraryModal();
     }
     const lib = librariesConfig.libraries[active];
-    const existingSources = (Array.isArray(lib.source_paths) && lib.source_paths.length)
+    const allRawSources = (Array.isArray(lib.source_paths) && lib.source_paths.length)
         ? lib.source_paths.filter(Boolean)
         : (lib.dest_dir ? [lib.dest_dir] : []);
-    pendingEditLibFolders = existingSources.slice();
-    _savedEditLibFolders = new Set(existingSources.map(_normalizeLibFolderKey));
+    const existingFolders = allRawSources.filter(p => !/\.zip$/i.test(String(p || '').trim()));
+    const existingTakeoutZips = [
+        ...(Array.isArray(lib.takeout_archives) ? lib.takeout_archives : []),
+        ...allRawSources.filter(p => /\.zip$/i.test(String(p || '').trim())),
+    ].filter(Boolean);
+    pendingEditLibFolders = existingFolders.length ? existingFolders.slice() : (lib.dest_dir ? [lib.dest_dir] : []);
+    pendingEditTakeoutArchives = Array.from(new Set(existingTakeoutZips));
+    _savedEditLibFolders = new Set([...pendingEditLibFolders, ...pendingEditTakeoutArchives].map(_normalizeLibFolderKey));
 
     document.getElementById('lib-edit-current-name').textContent = lib.name;
     document.getElementById('lib-edit-new-name').value = '';

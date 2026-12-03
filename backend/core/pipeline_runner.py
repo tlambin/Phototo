@@ -22,7 +22,7 @@ for _sub in ("backend/core", "backend/engines", "backend/routers"):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from library_manager import load_libraries, collect_zip_files, get_takeout_buffer_dir, get_library_tech_dir
+from library_manager import load_libraries, save_libraries, collect_zip_files, get_takeout_buffer_dir, get_library_tech_dir
 from settings_manager import load_settings, get_hardware_runtime_config, get_adaptive_tuning
 from database import record_activity_entry, list_activity_entries, get_active_db_and_dest
 from media_frames import ALL_MEDIA_EXTS, VIDEO_EXTS, extract_analysis_frames
@@ -838,6 +838,7 @@ def _run_ingestion_media_batch(
     batch_size: int = 120,
     max_workers: int | None = None,
     media_sizes: list[int] | None = None,
+    move_files: bool = False,
 ) -> int:
     total = len(media_files)
     total_bytes = sum(media_sizes) if media_sizes and len(media_sizes) == total else 0
@@ -936,6 +937,17 @@ def _run_ingestion_media_batch(
                     ok_count += 1
                     for dup_src in skipped_map.get(res[0], ()):
                         dup_rows.append((dup_src, res[1], res[1], "duplicate_skipped", res[4], 1, res[0]))
+                    if move_files and res[0] and res[1]:
+                        try:
+                            src_p, dst_p = Path(res[0]), Path(res[1])
+                            if dst_p.exists() and src_p.exists() and src_p.resolve() != dst_p.resolve():
+                                safe_unlink(src_p)
+                            for dup_src in skipped_map.get(res[0], ()):
+                                dup_p = Path(dup_src)
+                                if dup_p.exists() and dup_p.resolve() != dst_p.resolve():
+                                    safe_unlink(dup_p)
+                        except OSError:
+                            pass
                 batch.append(res)
                 if len(batch) >= batch_size:
                     fusion.save_batch_to_db(conn, batch)
@@ -1010,7 +1022,7 @@ def run_step_ingestion(lib: dict):
         cur = conn.cursor()
 
         if src_type == "TAKEOUT_ZIPS":
-            all_zip_files = collect_zip_files(lib["source_paths"])
+            all_zip_files = collect_zip_files([*(lib.get("takeout_archives") or []), *(lib.get("source_paths") or [])])
             delete_zips = bool(lib["options"].get("delete_zips_progressively", False))
             buffer_dir = get_takeout_buffer_dir(dest_dir)
 
@@ -1161,6 +1173,24 @@ def run_step_ingestion(lib: dict):
                 if delete_zips and errors == 0 and not failed_zip_keys and zpath.exists():
                     safe_unlink(zpath)
             conn.commit()
+            if not failed_zip_keys and errors == 0 and not STATE.stop_requested:
+                try:
+                    cfg_clean = load_libraries()
+                    lib_clean = (cfg_clean.get("libraries") or {}).get(lib_name)
+                    if isinstance(lib_clean, dict):
+                        cur_sources = list(lib_clean.get("source_paths") or [])
+                        cur_archives = list(lib_clean.get("takeout_archives") or [])
+                        kept_sources = [sp for sp in cur_sources if not str(sp).strip().lower().endswith(".zip")]
+                        if not kept_sources:
+                            kept_sources = [str(dest_dir)]
+                        if kept_sources != cur_sources or cur_archives:
+                            removed_cnt = len(cur_archives) + max(0, len(cur_sources) - len(kept_sources))
+                            lib_clean["source_paths"] = kept_sources
+                            lib_clean["takeout_archives"] = []
+                            save_libraries(cfg_clean)
+                            STATE.log(f"🧹 {removed_cnt} archive(s) .zip terminée(s) retirée(s) (historique conservé en base).")
+                except Exception:
+                    pass
             if all_media and not STATE.stop_requested:
                 try:
                     prewarm_thumbnails_for_library(
@@ -1207,6 +1237,7 @@ def run_step_ingestion(lib: dict):
             batch_size=db_batch_size,
             max_workers=io_workers,
             media_sizes=remaining_sizes,
+            move_files=bool(lib["options"].get("move_files", False)) and src_type == "TAKEOUT_FOLDER",
         )
         if remaining and not STATE.stop_requested:
             try:
@@ -2241,6 +2272,26 @@ def request_stop_pipeline(cancel: bool = False) -> dict:
             STATE.status_level = "stopped"
             STATE.missing_meta_files.clear()
     return {"status": "not_running"}
+
+
+def dismiss_pipeline_state() -> dict:
+    """Reset a stopped/failed/paused idle pipeline state back to idle."""
+    with STATE._lock:
+        if STATE.is_running:
+            return {"status": "running"}
+        STATE.active_task = "IDLE"
+        STATE.last_paused_task = ""
+        STATE.status_level = "idle"
+        STATE.current_step = "Aucune tâche en cours"
+        STATE.current_item = ""
+        STATE.processed_items = 0
+        STATE.total_items = 0
+        STATE.percent = 0.0
+        STATE.speed_text = ""
+        STATE.eta_text = ""
+        STATE.current_failed_files = []
+        STATE.missing_meta_files.clear()
+    return {"status": "idle"}
 
 
 _STARTUP_RESUMABLE_TYPES = {"INGEST", "UNZIP", "IMPORT", "METADATA", "FACES", "OCR", "DEDUP", "SIMILAR", "CLIP", "BLUR", "ROTATION", "SUGGESTIONS"}

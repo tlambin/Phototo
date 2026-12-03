@@ -35,7 +35,7 @@ from prompt_translator import (
 from library_manager import open_native_dialog, get_library_tech_dir
 from media_thumbnails import ensure_thumbnail, get_cached_thumbnail, get_failed_thumbnails, prewarm_thumbnails_for_library
 from stats_service import compute_library_stats, compute_detailed_library_stats
-from pipeline_runner import STATE, start_specific_task, request_stop_pipeline, record_interrupted_active_task, notify_unadded_source_files
+from pipeline_runner import STATE, start_specific_task, request_stop_pipeline, dismiss_pipeline_state, record_interrupted_active_task, notify_unadded_source_files
 from database import (
     EMPTY_SVG,
     MISSING_META_SQL_CONDITION,
@@ -48,6 +48,7 @@ from database import (
     delete_activity_entry,
     clear_activity_entries,
     cancel_paused_activity_entry,
+    abandon_activity_entry,
     log_library_action,
     build_file_entry,
 )
@@ -350,6 +351,105 @@ def api_delete_all_notifications():
 @router.get("/api/activities")
 def api_list_activities():
     return {"activities": list_activity_entries(limit=200)}
+
+
+def _read_takeout_zips_history() -> list[dict]:
+    db_p, _ = get_active_db_and_dest()
+    if not db_p.exists():
+        return []
+    from pipeline_runner import init_zip_tracker_table
+    conn = sqlite3.connect(db_p, timeout=15.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        init_zip_tracker_table(conn)
+        rows = conn.execute(
+            "SELECT zip_path, status, extracted_bytes, updated_at FROM extracted_zips ORDER BY updated_at DESC, zip_path ASC"
+        ).fetchall()
+    finally:
+        conn.close()
+    items = []
+    for r in rows:
+        zp = str(r["zip_path"] or "")
+        p_obj = Path(zp) if zp else None
+        items.append({
+            "zip_path": zp,
+            "name": p_obj.name if p_obj else zp,
+            "status": str(r["status"] or ""),
+            "extracted_bytes": int(r["extracted_bytes"] or 0),
+            "updated_at": str(r["updated_at"] or ""),
+            "exists": bool(p_obj and p_obj.exists()),
+        })
+    return items
+
+
+@router.get("/api/activities/takeout")
+def api_list_takeout_zips():
+    return {"zips": _read_takeout_zips_history()}
+
+
+class TakeoutRetryPayload(BaseModel):
+    zip_path: str = ""
+
+
+@router.post("/api/activities/takeout/retry")
+def api_retry_takeout_zip(payload: TakeoutRetryPayload):
+    import library_manager
+    cfg = library_manager.load_libraries()
+    active_name = cfg.get("active_library")
+    libs = cfg.get("libraries", {})
+    if not active_name or active_name not in libs:
+        raise HTTPException(400, "Aucune bibliothèque active.")
+    lib = libs[active_name]
+    db_p = Path(lib["db_path"])
+    if not db_p.exists():
+        raise HTTPException(400, "Base de données introuvable.")
+
+    target_zip = str(payload.zip_path or "").strip()
+    if target_zip:
+        candidates = [target_zip]
+    else:
+        candidates = [z["zip_path"] for z in _read_takeout_zips_history() if z["status"] != "DONE"]
+
+    valid_zips = [zp for zp in candidates if zp and Path(zp).exists()]
+    if not valid_zips:
+        raise HTTPException(400, "Aucune archive .zip disponible sur le disque à relancer.")
+
+    conn = sqlite3.connect(db_p, timeout=15.0)
+    try:
+        for zp in valid_zips:
+            zp_norm = os.path.normcase(os.path.normpath(zp))
+            conn.execute("DELETE FROM extracted_zips WHERE zip_path IN (?, ?)", (zp, zp_norm))
+        conn.commit()
+    finally:
+        conn.close()
+
+    existing_archives = list(lib.get("takeout_archives") or [])
+    lib["takeout_archives"] = list(dict.fromkeys([*existing_archives, *valid_zips]))
+    lib["source_type"] = "TAKEOUT_ZIPS"
+    lib["is_takeout"] = True
+    library_manager.save_libraries(cfg)
+    try:
+        return start_specific_task("INGEST")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.delete("/api/activities/takeout")
+def api_delete_takeout_history(zip_path: str = ""):
+    db_p, _ = get_active_db_and_dest()
+    if db_p.exists():
+        conn = sqlite3.connect(db_p, timeout=15.0)
+        try:
+            if zip_path.strip():
+                zp = zip_path.strip()
+                zp_norm = os.path.normcase(os.path.normpath(zp))
+                conn.execute("DELETE FROM extracted_zips WHERE zip_path IN (?, ?)", (zp, zp_norm))
+            else:
+                conn.execute("DELETE FROM extracted_zips")
+            conn.commit()
+        finally:
+            conn.close()
+    return {"status": "ok", "zips": _read_takeout_zips_history()}
 
 
 def _ensure_error_resolutions_table(conn: sqlite3.Connection) -> None:
@@ -791,6 +891,11 @@ def api_cancel_paused_activity(activity_id: int):
     return {"status": "ok", "activities": cancel_paused_activity_entry(activity_id)}
 
 
+@router.post("/api/activities/{activity_id}/abandon")
+def api_abandon_activity(activity_id: int):
+    return {"status": "ok", "activities": abandon_activity_entry(activity_id)}
+
+
 @router.post("/api/activities/check_sources")
 def api_check_activities_sources():
     threading.Thread(target=notify_unadded_source_files, daemon=True).start()
@@ -864,6 +969,11 @@ def api_pipeline_run_task(payload: RunTaskPayload):
 @router.post("/api/pipeline/stop")
 def api_pipeline_stop(cancel: bool = False):
     return request_stop_pipeline(cancel=cancel)
+
+
+@router.post("/api/pipeline/dismiss")
+def api_pipeline_dismiss():
+    return dismiss_pipeline_state()
 
 
 @router.get("/api/settings")

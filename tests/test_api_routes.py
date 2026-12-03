@@ -2205,13 +2205,13 @@ class TestApiRoutes(unittest.TestCase):
             "lb-btn-edit",
             "lb-btn-delete",
             "hover:bg-rose-500/20 hover:text-rose-400",
-            "hover:text-orange-300",
+            "hover:text-orange-400",
             "plum-btn",
-            "hover:text-emerald-300",
+            "hover:text-emerald-400",
             "hover:text-rose-400",
-            "hover:text-purple-300",
-            "hover:text-sky-300",
-            "hover:text-amber-300",
+            "hover:text-purple-400",
+            "hover:text-sky-400",
+            "hover:text-amber-400",
             "lb-center-pill",
             "lb-btn-add-album",
             '<polyline points="14.5 18 8.5 12 14.5 6"/>',
@@ -2252,7 +2252,7 @@ class TestApiRoutes(unittest.TestCase):
             "lb-faces-persons-datalist",
             "async function rerunLightboxFacesAnalysis(",
             "function syncLightboxInfoButtonState(",
-            "const col = (typeof currentFavMatchAccent !== 'undefined' && currentFavMatchAccent) ? 'var(--sel-color)' : '#fb7185';",
+            "const col = (typeof currentFavMatchAccent !== 'undefined' && currentFavMatchAccent) ? 'var(--sel-text)' : '#ffffff';",
             "icon.setAttribute('fill', col);",
             "function openBatchTrashConfirm(",
             "async function downloadGalleryBatch(",
@@ -5466,6 +5466,295 @@ class TestApiRoutes(unittest.TestCase):
         html_page = main.templates.get_template("index.html").render()
         for ui_tok in ("phototo-size-slider", "alb-more-menu-btn", "alb-more-popover", "act-corrupted-scan-btn", "lb-video-error-banner"):
             self.assertIn(ui_tok, html_page)
+
+    def test_upload_single_image_does_not_reimport_takeout_or_overwrite_library_type(self):
+        import io
+        import time
+        from PIL import Image
+        import library_manager
+        import libraries_router
+        from fastapi.testclient import TestClient
+
+        takeout_zip = self.tmp_path / "takeout-001.zip"
+        takeout_zip.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+        cfg = {
+            "active_library": "TakeoutLib",
+            "libraries": {
+                "TakeoutLib": {
+                    "name": "TakeoutLib",
+                    "source_type": "TAKEOUT_ZIPS",
+                    "is_takeout": True,
+                    "source_paths": [str(self.dest_dir), str(takeout_zip)],
+                    "dest_dir": str(self.dest_dir),
+                    "db_path": str(self.db_path),
+                    "options": {},
+                }
+            },
+        }
+        library_manager.save_libraries(cfg)
+
+        img_buf = io.BytesIO()
+        Image.new("RGB", (64, 64), (30, 144, 255)).save(img_buf, format="JPEG")
+        img_buf.seek(0)
+
+        client = TestClient(main.app)
+        with patch.object(libraries_router, "start_specific_task") as mock_ingest:
+            res = client.post(
+                "/api/import/upload_files",
+                files={"files": ("nouvelle_photo.jpg", img_buf.getvalue(), "image/jpeg")},
+            )
+        self.assertEqual(res.status_code, 200)
+        mock_ingest.assert_not_called()
+
+        # Attendre la fin du thread d'import ciblé
+        for _ in range(50):
+            if not libraries_router.STATE.is_running:
+                break
+            time.sleep(0.05)
+
+        cfg_after = library_manager.load_libraries()
+        lib_after = cfg_after["libraries"]["TakeoutLib"]
+        self.assertEqual(lib_after["source_type"], "TAKEOUT_ZIPS")
+        self.assertTrue(lib_after["is_takeout"])
+        self.assertEqual(lib_after["source_paths"], [str(self.dest_dir)])
+        self.assertEqual(lib_after["takeout_archives"], [str(takeout_zip)])
+
+    def test_abandon_stopped_and_failed_activities_and_dismiss_pipeline(self):
+        from fastapi.testclient import TestClient
+        import database
+        import pipeline_runner
+
+        aid_paused = database.record_activity_entry(
+            self.db_path,
+            library_name="Default",
+            action_type="FACES",
+            title="Indexation visages",
+            detail="Tâche arrêtée",
+            status="paused",
+            reason="Tâche arrêtée par l'utilisateur",
+        )
+        aid_error = database.record_activity_entry(
+            self.db_path,
+            library_name="Default",
+            action_type="OCR",
+            title="Analyse OCR",
+            detail="Erreur d'exécution",
+            status="error",
+            reason="Erreur GPU",
+        )
+        aid_success = database.record_activity_entry(
+            self.db_path,
+            library_name="Default",
+            action_type="CLIP",
+            title="Indexation CLIP",
+            detail="Terminée",
+            status="success",
+        )
+
+        client = TestClient(main.app)
+
+        res1 = client.post(f"/api/activities/{aid_paused}/abandon")
+        self.assertEqual(res1.status_code, 200)
+        res2 = client.post(f"/api/activities/{aid_error}/abandon")
+        self.assertEqual(res2.status_code, 200)
+        res3 = client.post(f"/api/activities/{aid_success}/abandon")
+        self.assertEqual(res3.status_code, 200)
+
+        by_id = {int(a["activity_id"]): a for a in res3.json()["activities"]}
+        self.assertEqual(by_id[aid_paused]["status"], "abandoned")
+        self.assertEqual(by_id[aid_error]["status"], "abandoned")
+        self.assertEqual(by_id[aid_success]["status"], "success")
+
+        with pipeline_runner.STATE._lock:
+            pipeline_runner.STATE.is_running = False
+            pipeline_runner.STATE.status_level = "stopped"
+            pipeline_runner.STATE.active_task = "FACES"
+            pipeline_runner.STATE.current_step = "Tâche arrêtée"
+        res_dismiss = client.post("/api/pipeline/dismiss")
+        self.assertEqual(res_dismiss.status_code, 200)
+        self.assertEqual(res_dismiss.json()["status"], "idle")
+        self.assertEqual(pipeline_runner.STATE.status_level, "idle")
+        self.assertEqual(pipeline_runner.STATE.active_task, "IDLE")
+
+        from pathlib import Path
+        app_js = (Path(__file__).resolve().parents[1] / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("abandonActivityEntry(", app_js)
+        self.assertIn("abandonCurrentActivity(", app_js)
+        self.assertIn("<span>Abandonner</span>", app_js)
+
+    def test_upload_nef_file_under_phototo_parent_dir_imports_successfully(self):
+        import time
+        from fastapi.testclient import TestClient
+        import database
+        import library_manager
+        import libraries_router
+
+        phototo_dest = self.tmp_path / "Phototo" / "LibDest"
+        phototo_dest.mkdir(parents=True, exist_ok=True)
+        phototo_db = phototo_dest / "Phototo" / "phototo.db"
+        phototo_db.parent.mkdir(parents=True, exist_ok=True)
+
+        library_manager.save_libraries({
+            "active_library": "PhototoParentLib",
+            "libraries": {
+                "PhototoParentLib": {
+                    "name": "PhototoParentLib",
+                    "source_type": "STANDARD_FOLDER",
+                    "is_takeout": False,
+                    "source_paths": [str(phototo_dest)],
+                    "dest_dir": str(phototo_dest),
+                    "db_path": str(phototo_db),
+                    "options": {},
+                }
+            },
+        })
+        database.get_db().close()
+
+        client = TestClient(main.app)
+        res = client.post(
+            "/api/import/upload_files",
+            files={"files": ("DSC_0001.NEF", b"FAKE_NEF_RAW_HEADER_DATA", "application/octet-stream")},
+        )
+        self.assertEqual(res.status_code, 200)
+
+        for _ in range(50):
+            if not libraries_router.STATE.is_running:
+                break
+            time.sleep(0.05)
+
+        conn = database.get_db()
+        try:
+            rows = conn.execute("SELECT dest_path FROM processed_files").fetchall()
+        finally:
+            conn.close()
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0][0].lower().endswith("dsc_0001.nef"))
+        self.assertNotIn("Import_Direct", rows[0][0])
+        from datetime import datetime
+        now_dt = datetime.now()
+        self.assertIn(f"{now_dt.year}", rows[0][0])
+
+    def test_import_add_sources_move_files_moves_instead_of_copying(self):
+        import time
+        from pathlib import Path
+        from PIL import Image
+        from fastapi.testclient import TestClient
+        import database
+        import library_manager
+        import libraries_router
+
+        library_manager.save_libraries({
+            "active_library": "MoveTestLib",
+            "libraries": {
+                "MoveTestLib": {
+                    "name": "MoveTestLib",
+                    "source_type": "STANDARD_FOLDER",
+                    "is_takeout": False,
+                    "source_paths": [str(self.dest_dir)],
+                    "dest_dir": str(self.dest_dir),
+                    "db_path": str(self.db_path),
+                    "options": {},
+                }
+            },
+        })
+        database.get_db().close()
+
+        src_dir = self.tmp_path / "external_to_move"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        src_img = src_dir / "to_move.jpg"
+        Image.new("RGB", (32, 32), (10, 200, 120)).save(src_img)
+        self.assertTrue(src_img.exists())
+
+        client = TestClient(main.app)
+        res = client.post(
+            "/api/import/add_sources",
+            json={
+                "source_type": "STANDARD_FOLDER",
+                "source_paths": [str(src_dir)],
+                "move_files": True,
+                "create_album": False,
+                "album_mode": "NONE",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+
+        for _ in range(50):
+            if not libraries_router.STATE.is_running:
+                break
+            time.sleep(0.05)
+
+        self.assertFalse(src_img.exists())
+        conn = database.get_db()
+        try:
+            rows = conn.execute("SELECT dest_path FROM processed_files").fetchall()
+        finally:
+            conn.close()
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(Path(rows[0][0]).exists())
+
+    def test_takeout_zips_removed_from_sources_only_on_complete_success_and_tracked_in_db(self):
+        import zipfile
+        from PIL import Image
+        import database
+        import library_manager
+        import pipeline_runner
+
+        zip_ok = self.tmp_path / "takeout-ok.zip"
+        with zipfile.ZipFile(zip_ok, "w") as zf:
+            img_p = self.tmp_path / "sample_takeout.jpg"
+            Image.new("RGB", (32, 32), (80, 140, 220)).save(img_p)
+            zf.write(img_p, arcname="Takeout/Google Photos/Photos from 2024/sample_takeout.jpg")
+
+        library_manager.save_libraries({
+            "active_library": "ZipCleanLib",
+            "libraries": {
+                "ZipCleanLib": {
+                    "name": "ZipCleanLib",
+                    "source_type": "TAKEOUT_ZIPS",
+                    "is_takeout": True,
+                    "source_paths": [str(self.dest_dir), str(zip_ok)],
+                    "dest_dir": str(self.dest_dir),
+                    "db_path": str(self.db_path),
+                    "options": {"fix_takeout_json_metadata": False, "delete_zips_progressively": False},
+                }
+            },
+        })
+        database.get_db().close()
+
+        lib = library_manager.load_libraries()["libraries"]["ZipCleanLib"]
+        pipeline_runner.run_step_ingestion(lib)
+
+        cfg_after = library_manager.load_libraries()
+        sources_after = cfg_after["libraries"]["ZipCleanLib"]["source_paths"]
+        self.assertEqual(sources_after, [str(self.dest_dir)])
+        self.assertTrue(zip_ok.exists())
+
+        conn = database.get_db()
+        try:
+            ez_rows = conn.execute("SELECT zip_path, status FROM extracted_zips").fetchall()
+        finally:
+            conn.close()
+        self.assertTrue(any(r[1] == "DONE" and "takeout-ok.zip" in r[0] for r in ez_rows))
+
+        from fastapi.testclient import TestClient
+        client = TestClient(main.app)
+        pf_res = client.post("/api/import/preflight", json={"source_type": "TAKEOUT_ZIPS", "paths": [str(zip_ok)]})
+        self.assertEqual(pf_res.status_code, 200)
+        self.assertEqual(pf_res.json().get("already_imported_zips"), ["takeout-ok.zip"])
+
+        tk_res = client.get("/api/activities/takeout")
+        self.assertEqual(tk_res.status_code, 200)
+        zips_hist = tk_res.json().get("zips") or []
+        self.assertTrue(any(z["name"] == "takeout-ok.zip" and z["status"] == "DONE" for z in zips_hist))
+
+        with patch.object(system_router, "start_specific_task", return_value={"status": "started"}) as mock_retry:
+            rt_res = client.post("/api/activities/takeout/retry", json={"zip_path": str(zip_ok)})
+        self.assertEqual(rt_res.status_code, 200)
+        mock_retry.assert_called_once_with("INGEST")
+
+        del_res = client.delete(f"/api/activities/takeout?zip_path={zip_ok}")
+        self.assertEqual(del_res.status_code, 200)
+        self.assertEqual(del_res.json().get("zips"), [])
 
 
 if __name__ == "__main__":

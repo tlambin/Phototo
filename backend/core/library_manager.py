@@ -115,6 +115,29 @@ root.destroy()
         return []
 
 
+def _split_library_sources_and_takeout(
+    source_paths: list[str] | None,
+    takeout_archives: list[str] | None = None,
+    dest_dir: str = "",
+) -> tuple[list[str], list[str]]:
+    """Separate real folder sources from .zip Takeout archives."""
+    folders: list[str] = []
+    archives: list[str] = []
+    for raw in [*(source_paths or []), *(takeout_archives or [])]:
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        if s.lower().endswith(".zip"):
+            if s not in archives:
+                archives.append(s)
+        else:
+            if s not in folders:
+                folders.append(s)
+    if not folders and str(dest_dir or "").strip():
+        folders.append(str(dest_dir).strip())
+    return folders, archives
+
+
 def load_libraries() -> dict:
     global _LIBRARIES_CACHE
     with _LIBRARIES_LOCK:
@@ -131,6 +154,15 @@ def load_libraries() -> dict:
                     data.setdefault("active_library", None)
                     if not isinstance(data.get("libraries"), dict):
                         data["libraries"] = {}
+                    for _lib_val in data["libraries"].values():
+                        if isinstance(_lib_val, dict):
+                            f_paths, z_paths = _split_library_sources_and_takeout(
+                                _lib_val.get("source_paths"),
+                                _lib_val.get("takeout_archives"),
+                                _lib_val.get("dest_dir", ""),
+                            )
+                            _lib_val["source_paths"] = f_paths
+                            _lib_val["takeout_archives"] = z_paths
                     _LIBRARIES_CACHE = (sig, copy.deepcopy(data))
                     return data
             except Exception:
@@ -208,11 +240,14 @@ def register_library(name: str, source_type: str, source_paths: list[str], dest_
     keep_struct, wrap_google = resolve_takeout_architecture_flags(options)
     album_copy_mode = resolve_takeout_album_copy_mode(options)
 
+    clean_folders, clean_archives = _split_library_sources_and_takeout(source_paths, None, str(dest_path))
+
     lib_entry = {
         "name": name,
         "source_type": source_type,
         "is_takeout": is_takeout,
-        "source_paths": source_paths,
+        "source_paths": clean_folders,
+        "takeout_archives": clean_archives,
         "dest_dir": str(dest_path),
         "db_path": db_path,
         "created_at": datetime.now().isoformat(),
