@@ -4,38 +4,38 @@
               <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
                 <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
                     <h1 class="text-4xl font-extrabold tracking-tight leading-none">Personnes</h1>
-                    <span id="faces-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85"></span>
-                    <button id="faces-suggestions-btn" type="button" onclick="toggleSuggestionsPanel()" title="Suggestions et fusion de personnes"
-                            class="ui-card hover:bg-[var(--bg-hover)] w-10 h-10 rounded-full flex items-center justify-center opacity-85 hover:opacity-100 transition cursor-pointer shadow-sm">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 3l1.9 4.5L18.5 9l-4.6 1.5L12 15l-1.9-4.5L5.5 9l4.6-1.5L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
-                    </button>
-                    <span id="faces-active-filter-badge" class="hidden ui-card px-3.5 py-1.5 rounded-full text-xs font-extrabold leading-none translate-y-[1px] items-center gap-2 pointer-events-auto">
-                        <span id="faces-active-filter-text"></span>
-                        <button type="button" onclick="resetAllFacesFilters()" class="hover:text-rose-500 font-bold cursor-pointer">✕</button>
-                    </span>
                 </div>
+                <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                    <button id="faces-sort-filter-btn" type="button" onclick="togglePageSortFilterBar('faces')" title="Trier, grouper et filtrer"
+                            class="page-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                        </svg>
+                        <span id="faces-filter-count" class="hidden absolute -top-0.5 -right-0.5 plum-btn px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
+                    </button>
+                    <button id="faces-options-btn" type="button" onclick="toggleFacesOptionsBar()" title="Options d'affichage"
+                            class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                            <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                            <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                        </svg>
+                    </button>
+                </div>
+                <button id="faces-suggestions-btn" type="button" onclick="toggleSuggestionsPanel()" title="Suggestions et fusion de personnes"
+                        class="sticky-hide-on-stuck ui-card hover:bg-[var(--bg-hover)] w-10 h-10 rounded-full flex items-center justify-center opacity-85 hover:opacity-100 transition cursor-pointer shadow-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 3l1.9 4.5L18.5 9l-4.6 1.5L12 15l-1.9-4.5L5.5 9l4.6-1.5L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+                </button>
+                <span id="faces-active-filter-badge" class="hidden sticky-hide-on-stuck ui-card px-3.5 py-1.5 rounded-full text-xs font-extrabold leading-none translate-y-[1px] items-center gap-2 pointer-events-auto">
+                    <span id="faces-active-filter-text"></span>
+                    <button type="button" onclick="resetAllFacesFilters()" class="hover:text-rose-500 font-bold cursor-pointer">✕</button>
+                </span>
                 <div class="sticky-header-actions ml-auto flex items-center gap-2.5">
+                    <span id="faces-total-label" class="count-pill sticky-hide-on-stuck ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85"></span>
                     <button id="btn-merge-selected" type="button" onclick="mergeSelectedPersons()" class="hidden ui-card hover:bg-[var(--bg-hover)] px-4 py-2 rounded-full text-xs font-extrabold shadow-sm transition cursor-pointer">Fusionner la sélection</button>
                     <button id="faces-analyze-btn" type="button" onclick="runTask('FACES')" class="sticky-hide-on-stuck plum-btn px-6 py-2.5 rounded-full text-xs font-extrabold shadow-md flex items-center gap-2 cursor-pointer">
                         <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                         <span>Analyser</span>
                     </button>
-                    <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
-                        <button id="faces-sort-filter-btn" type="button" onclick="togglePageSortFilterBar('faces')" title="Trier, grouper et filtrer"
-                                class="page-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
-                            <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
-                                <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
-                            </svg>
-                            <span id="faces-filter-count" class="hidden absolute -top-0.5 -right-0.5 plum-btn px-1.5 py-0.5 rounded-full text-[9px] leading-none">0</span>
-                        </button>
-                        <button id="faces-options-btn" type="button" onclick="toggleFacesOptionsBar()" title="Options d'affichage"
-                                class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
-                            <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
-                                <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
-                                <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
-                            </svg>
-                        </button>
-                    </div>
                 </div>
               </div>
 
@@ -242,10 +242,9 @@
                     </button>
                     <div class="sticky-detail-heading flex flex-wrap items-center gap-3 min-w-0">
                         <h1 id="tl-person-name" class="text-4xl font-extrabold tracking-tight leading-none"></h1>
-                        <span id="tl-person-count" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85"></span>
                     </div>
                 </div>
-                <div class="sticky-options-toggle ml-auto ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
                     <button id="person-single-sort-filter-btn" type="button" onclick="toggleSortFilterBar()" title="Trier, grouper et filtrer"
                             class="gal-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
                         <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
@@ -261,6 +260,7 @@
                         </svg>
                     </button>
                 </div>
+                <span id="tl-person-count" class="count-pill sticky-hide-on-stuck ml-auto ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85"></span>
             </div>
             <div id="tl-face-edit-bar" class="hidden ui-card rounded-full px-4 py-2 flex flex-wrap justify-between items-center gap-3 shadow-sm">
                 <span id="tl-sel-count" class="text-xs font-extrabold px-1">0 sélectionné(s)</span>

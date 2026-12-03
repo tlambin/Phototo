@@ -5,13 +5,8 @@
             <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
                 <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
                     <h1 id="gallery-main-title" class="text-4xl font-extrabold tracking-tight leading-none">Galerie</h1>
-                    <span id="gal-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 éléments</span>
-                    <span id="gallery-active-filter-badge" class="hidden ui-card px-3.5 py-1.5 rounded-full text-xs font-extrabold leading-none translate-y-[1px] items-center gap-2 pointer-events-auto">
-                        <span id="gallery-active-filter-text"></span>
-                        <button onclick="resetAllGalleryFilters()" class="hover:text-rose-500 font-bold">✕</button>
-                    </span>
                 </div>
-                <div class="sticky-options-toggle ml-auto ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
                     <button id="gal-sort-filter-btn" type="button" onclick="toggleSortFilterBar()" title="Trier, grouper et filtrer"
                             class="gal-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
                         <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
@@ -27,6 +22,11 @@
                         </svg>
                     </button>
                 </div>
+                <span id="gallery-active-filter-badge" class="hidden sticky-hide-on-stuck ui-card px-3.5 py-1.5 rounded-full text-xs font-extrabold leading-none translate-y-[1px] items-center gap-2 pointer-events-auto">
+                    <span id="gallery-active-filter-text"></span>
+                    <button onclick="resetAllGalleryFilters()" class="hover:text-rose-500 font-bold">✕</button>
+                </span>
+                <span id="gal-total-label" class="count-pill sticky-hide-on-stuck ml-auto ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 éléments</span>
             </div>
 
             <!-- MENU 1 : OPTIONS D'AFFICHAGE (Date -> Disposition + Densité -> Zoom -> Timeline / Réglages) -->
@@ -308,13 +308,8 @@
             <div class="sticky-header-row flex flex-wrap items-center justify-between gap-4">
                 <div class="sticky-hide-on-stuck flex flex-wrap items-center gap-3">
                     <h1 id="favorites-main-title" class="text-4xl font-extrabold tracking-tight leading-none">Favoris</h1>
-                    <span id="fav-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 éléments</span>
-                    <span id="favorites-active-filter-badge" class="hidden ui-card px-3.5 py-1.5 rounded-full text-xs font-extrabold leading-none translate-y-[1px] items-center gap-2 pointer-events-auto">
-                        <span id="favorites-active-filter-text"></span>
-                        <button onclick="resetAllGalleryFilters()" class="hover:text-rose-500 font-bold">✕</button>
-                    </span>
                 </div>
-                <div class="sticky-options-toggle ml-auto ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
                     <button id="fav-sort-filter-btn" type="button" onclick="toggleSortFilterBar()" title="Trier, grouper et filtrer"
                             class="gal-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
                         <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
@@ -330,6 +325,11 @@
                         </svg>
                     </button>
                 </div>
+                <span id="favorites-active-filter-badge" class="hidden sticky-hide-on-stuck ui-card px-3.5 py-1.5 rounded-full text-xs font-extrabold leading-none translate-y-[1px] items-center gap-2 pointer-events-auto">
+                    <span id="favorites-active-filter-text"></span>
+                    <button onclick="resetAllGalleryFilters()" class="hover:text-rose-500 font-bold">✕</button>
+                </span>
+                <span id="fav-total-label" class="count-pill sticky-hide-on-stuck ml-auto ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 éléments</span>
             </div>
         </div>
 

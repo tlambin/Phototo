@@ -337,9 +337,24 @@
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
                 </button>
                 <h1 id="sug-page-title" class="text-4xl font-extrabold tracking-tight leading-none">Suggestions</h1>
-                <span id="sug-total-label" class="count-pill ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 élément</span>
+            </div>
+            <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
+                <button id="sug-sort-filter-btn" type="button" onclick="togglePageSortFilterBar('sug')" title="Trier et filtrer"
+                        class="page-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                    <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
+                        <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
+                    </svg>
+                </button>
+                <button id="sug-options-btn" type="button" onclick="toggleSugOptionsBar()" title="Options d'affichage"
+                        class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
+                    <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
+                        <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
+                        <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
+                    </svg>
+                </button>
             </div>
             <div class="sticky-header-actions ml-auto flex flex-wrap items-center gap-2.5">
+                <span id="sug-total-label" class="count-pill sticky-hide-on-stuck ui-card px-4 py-1.5 rounded-full text-xs font-extrabold leading-none opacity-85">0 élément</span>
                 <button id="sug-header-action-btn" type="button" onclick="runSugPagePrimaryAction()"
                         class="hidden sticky-hide-on-stuck ui-card hover:bg-[var(--bg-hover)] px-5 py-2.5 rounded-full text-xs font-extrabold shadow-sm transition cursor-pointer">
                     Appliquer
@@ -349,21 +364,6 @@
                     <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     <span id="sug-analyze-btn-label">Analyser</span>
                 </button>
-                <div class="sticky-options-toggle ui-card h-9 rounded-full p-0.5 flex items-center gap-0.5 shrink-0 shadow-sm">
-                    <button id="sug-sort-filter-btn" type="button" onclick="togglePageSortFilterBar('sug')" title="Trier et filtrer"
-                            class="page-sf-toggle-btn relative w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
-                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24">
-                            <line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>
-                        </svg>
-                    </button>
-                    <button id="sug-options-btn" type="button" onclick="toggleSugOptionsBar()" title="Options d'affichage"
-                            class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition select-none cursor-pointer">
-                        <svg class="w-3.5 h-3.5 opacity-85" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24">
-                            <line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2.2" fill="currentColor"/>
-                            <line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2.2" fill="currentColor"/>
-                        </svg>
-                    </button>
-                </div>
             </div>
           </div>
 

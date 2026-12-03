@@ -813,6 +813,13 @@ html[data-theme="oled"] input[type="date"] {
   body.has-gallery-timeline #tab-gallery {
     padding-right: 44px;
   }
+  body.has-gallery-timeline #gallery-sticky-header:not(.is-stuck) {
+    margin-right: -16px;
+    transition: margin-right 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s ease, opacity 0.2s ease;
+  }
+  body.has-gallery-timeline.timeline-expanded #gallery-sticky-header:not(.is-stuck) {
+    margin-right: 8px;
+  }
 }
 
 .sticky-view-header {
@@ -881,7 +888,13 @@ html[data-theme="oled"] input[type="date"] {
   }
 }
 .sticky-options-toggle {
-  margin-right: 0.5rem;
+  height: 1.875rem !important;
+  transform: translateY(2px);
+  margin-right: 0.25rem;
+}
+.sticky-options-toggle > button {
+  width: 1.625rem !important;
+  height: 1.625rem !important;
 }
 .sticky-options-header {
   z-index: 28;
@@ -1013,7 +1026,8 @@ body.has-stuck-options-open #sug-batch-bar {
 .sticky-options-drawer {
   position: absolute;
   top: calc(100% + 0.5rem);
-  right: 0;
+  left: 0;
+  right: auto;
   width: 304px;
   z-index: 40;
   overflow: visible;
