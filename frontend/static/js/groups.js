@@ -507,6 +507,7 @@ const PAGE_SETTINGS_CONFIG = {
     places: {
         title: 'Réglages — Lieux',
         groupScope: 'places',
+        isPlaces: true,
         hasDefaults: true,
         sortOptions: [
             { value: 'content', label: 'Plus de contenu' },
@@ -515,15 +516,12 @@ const PAGE_SETTINGS_CONFIG = {
         ],
         groupOptions: [
             { value: 'NONE', label: 'Aucun' },
-            { value: 'COUNTRY', label: 'Pays / Région' },
-            { value: 'LETTER', label: 'Initiale' },
-            { value: 'DAY', label: 'Jour' },
-            { value: 'WEEK', label: 'Semaine' },
-            { value: 'MONTH', label: 'Mois' },
-            { value: 'YEAR', label: 'Année' }
+            { value: 'COUNTRY', label: 'Pays' },
+            { value: 'LETTER', label: 'Par lettre' }
         ],
         layoutOptions: [
             { value: 'GRID', label: 'Grille' },
+            { value: 'POSTER', label: 'Bannières' },
             { value: 'LIST', label: 'Liste' }
         ],
         defaults: { sortBy: 'content', sortOrder: 'desc', groupBy: 'NONE', layout: 'GRID', size: 'MD' }
@@ -1008,6 +1006,19 @@ function openPageSettingsModal(pageKey) {
         }
     }
 
+    const placesMapSec = document.getElementById('ps-places-map-section');
+    if (placesMapSec) {
+        placesMapSec.classList.toggle('hidden', !cfg.isPlaces);
+        if (cfg.isPlaces) {
+            const chk = document.getElementById('ps-places-always-online');
+            if (chk) {
+                chk.checked = (typeof isOnlineMapEnabled === 'function')
+                    ? isOnlineMapEnabled()
+                    : Boolean(window.appSettings && window.appSettings.online_map_enabled);
+            }
+        }
+    }
+
     const sugSec = document.getElementById('ps-sug-settings-section');
     if (sugSec) {
         const f = cfg.sugSettingField || '';
@@ -1090,6 +1101,15 @@ async function savePageDefaultOptions() {
     try {
         localStorage.setItem(`phototo_page_defaults_${pageKey}`, JSON.stringify(payload));
     } catch (e) {}
+    if (cfg.isPlaces) {
+        const alwaysOnline = Boolean(document.getElementById('ps-places-always-online')?.checked);
+        const globalChk = document.getElementById('settings-online-map');
+        if (globalChk) globalChk.checked = alwaysOnline;
+        if (window.appSettings) window.appSettings.online_map_enabled = alwaysOnline;
+        if (typeof onOnlineOptionsChanged === 'function') {
+            await onOnlineOptionsChanged();
+        }
+    }
     if (cfg.isTrash) {
         const retVal = Number(document.getElementById('ps-trash-retention-days')?.value ?? 30);
         try {

@@ -59,7 +59,7 @@ async function saveManualFaceBox() {
 let metaTargetSourcePaths = [], metaTargetOriginalTimestamps = [], metaPickerMap = null, metaPickerMarker = null;
 function initOrUpdateMetaPickerMap(lat = null, lon = null) {
     if (!metaPickerMap) {
-        metaPickerMap = L.map('meta-picker-map').setView([46.6, 1.88], 5);
+        metaPickerMap = new L.Map('meta-picker-map').setView([46.6, 1.88], 5);
         phototoAttachMapBaseLayers(metaPickerMap, { interactive: true });
         metaPickerMap.on('click', e => setMetaPickerPin(e.latlng.lat, e.latlng.lng));
     } else if (typeof refreshLeafletOfflineLayers === 'function') {
@@ -70,7 +70,7 @@ function initOrUpdateMetaPickerMap(lat = null, lon = null) {
 function setMetaPickerPin(lat, lon) {
     document.getElementById('meta-lat').value = Number(lat).toFixed(6);
     document.getElementById('meta-lon').value = Number(lon).toFixed(6);
-    if (!metaPickerMarker) metaPickerMarker = L.marker([lat, lon]).addTo(metaPickerMap);
+    if (!metaPickerMarker) metaPickerMarker = new L.Marker([lat, lon]).addTo(metaPickerMap);
     else metaPickerMarker.setLatLng([lat, lon]);
     metaPickerMap.setView([lat, lon], 12);
 }

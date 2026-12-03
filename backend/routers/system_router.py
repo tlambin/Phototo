@@ -866,6 +866,7 @@ def api_resume_activity(activity_id: int):
         "DEDUP": "DEDUP",
         "SIMILAR": "SIMILAR",
         "CLIP": "CLIP",
+        "LOCATIONS": "LOCATIONS",
     }
     task_code = task_map.get(act)
     if not task_code:

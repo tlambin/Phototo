@@ -2920,9 +2920,9 @@ async function abandonCurrentActivity(e) {
     } catch (_) {}
 }
 
-const ACTIVITY_GROUP_OPS = new Set(['INGEST', 'UNZIP', 'IMPORT', 'METADATA', 'MEDIA_ROTATE', 'MEDIA_GPS']);
+const ACTIVITY_GROUP_OPS = new Set(['INGEST', 'UNZIP', 'IMPORT', 'METADATA', 'MEDIA_ROTATE', 'MEDIA_GPS', 'LOCATIONS']);
 const ACTIVITY_GROUP_AI = new Set(['FACES', 'OCR', 'DEDUP', 'SIMILAR', 'CLIP', 'AI_REINDEX', 'BLUR', 'ROTATION', 'SUGGESTIONS']);
-const RESUMABLE_ACTIVITY_TYPES = new Set(['INGEST', 'UNZIP', 'IMPORT', 'METADATA', 'FACES', 'OCR', 'DEDUP', 'SIMILAR', 'CLIP', 'BLUR', 'ROTATION', 'SUGGESTIONS']);
+const RESUMABLE_ACTIVITY_TYPES = new Set(['INGEST', 'UNZIP', 'IMPORT', 'METADATA', 'LOCATIONS', 'FACES', 'OCR', 'DEDUP', 'SIMILAR', 'CLIP', 'BLUR', 'ROTATION', 'SUGGESTIONS']);
 
 const _expandedActivityGroups = new Set();
 
@@ -4043,8 +4043,8 @@ function _getOfflineVectorStyle(offline) {
     return {
         color: isDark ? '#334155' : '#cbd5e1',
         weight: 0.6,
-        fillColor: isDark ? '#1e293b' : '#f8fafc',
-        fillOpacity: 0.45,
+        fillColor: 'transparent',
+        fillOpacity: 0,
     };
 }
 
@@ -4075,7 +4075,7 @@ async function _refreshOfflineCityLabels(entry) {
         const theme = document.documentElement.getAttribute('data-theme') || 'light';
         const isDark = theme === 'dark' || theme === 'oled';
         cities.forEach(c => {
-            const dot = L.circleMarker([c.lat, c.lon], {
+            const dot = new L.CircleMarker([c.lat, c.lon], {
                 radius: 2.5,
                 interactive: false,
                 color: isDark ? '#94a3b8' : '#475569',
@@ -4124,10 +4124,32 @@ function _syncSingleMapLayers(entry) {
     }
 }
 
+function _syncMapOnlineBtnUI(offline) {
+    const onlineBtn = document.getElementById('map-online-tiles-btn');
+    if (!onlineBtn) return;
+    const isOnline = !offline;
+    onlineBtn.classList.toggle('nav-item-active', isOnline);
+    onlineBtn.classList.toggle('ui-pill', !isOnline);
+    onlineBtn.title = isOnline
+        ? 'Carte détaillée en ligne active (cliquer pour revenir à la carte locale)'
+        : 'Activer la carte détaillée en ligne (OpenStreetMap)';
+}
+
+async function toggleMapOnlineTiles() {
+    const nextOnline = !isOnlineMapEnabled();
+    const chk = document.getElementById('settings-online-map');
+    if (chk) chk.checked = nextOnline;
+    if (window.appSettings) window.appSettings.online_map_enabled = nextOnline;
+    _syncMapOnlineBtnUI(!nextOnline);
+    await onOnlineOptionsChanged();
+}
+
 function refreshLeafletOfflineLayers() {
     const offline = isOfflineModeEnabled();
     const badge = document.getElementById('map-offline-badge');
     if (badge) badge.classList.toggle('hidden', !offline);
+    _syncMapOnlineBtnUI(offline);
+    _syncMapOnlineBtnUI(offline);
 
     for (let i = _phototoLeafletMaps.length - 1; i >= 0; i--) {
         const entry = _phototoLeafletMaps[i];
@@ -4141,6 +4163,17 @@ function refreshLeafletOfflineLayers() {
     if (typeof refreshMapAdminBoundaryStyles === 'function') {
         refreshMapAdminBoundaryStyles();
     }
+}
+
+function phototoCreateModernMarkerIcon() {
+    if (typeof L === 'undefined') return undefined;
+    return new L.DivIcon({
+        className: 'phototo-modern-marker-wrap',
+        html: '<div class="phototo-modern-marker"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+        popupAnchor: [0, -11],
+    });
 }
 
 function phototoDetachMap(mapInstance) {
@@ -4163,12 +4196,12 @@ function phototoAttachMapBaseLayers(mapInstance, options = {}) {
     const interactive = Boolean(options.interactive);
     const skipVector = Boolean(options.skipVector);
     const tileUrl = `/api/map/tiles/{z}/{x}/{y}.png?offline=${offline ? 1 : 0}`;
-    const tileLayer = L.tileLayer(tileUrl, {
+    const tileLayer = new L.TileLayer(tileUrl, {
         maxZoom: 19,
         errorTileUrl: _PHOTOTO_TRANSPARENT_TILE,
     }).addTo(mapInstance);
 
-    const offlineCitiesLayer = interactive ? L.layerGroup().addTo(mapInstance) : null;
+    const offlineCitiesLayer = interactive ? new L.LayerGroup().addTo(mapInstance) : null;
     const entry = {
         map: mapInstance,
         tileLayer,
@@ -4190,13 +4223,14 @@ function phototoAttachMapBaseLayers(mapInstance, options = {}) {
 
     const badge = document.getElementById('map-offline-badge');
     if (badge) badge.classList.toggle('hidden', !offline);
+    _syncMapOnlineBtnUI(offline);
 
     if (!skipVector) {
         _getWorldCountriesGeoJson().then(geo => {
             if (!geo) return;
             const c = mapInstance.getContainer ? mapInstance.getContainer() : null;
             if (!c || !document.body.contains(c)) return;
-            entry.vectorLayer = L.geoJSON(geo, {
+            entry.vectorLayer = new L.GeoJSON(geo, {
                 style: () => _getOfflineVectorStyle(isOfflineModeEnabled()),
                 onEachFeature: interactive
                     ? (feat, layer) => {
@@ -4779,7 +4813,7 @@ async function _applyPipelineStatusPayload(st) {
     if (box) {
         if (st.logs && st.logs.length) {
             const wasAtBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 36;
-            box.innerHTML = st.logs.map(l => `<div class="truncate" title="${escapeHtml(l)}">${escapeHtml(l)}</div>`).join('');
+            box.innerHTML = st.logs.map(l => `<div class="whitespace-normal break-words leading-snug" title="${escapeHtml(l)}">${escapeHtml(l)}</div>`).join('');
             if (wasAtBottom) box.scrollTop = box.scrollHeight;
         } else {
             box.innerHTML = '';
@@ -4820,6 +4854,11 @@ async function _applyPipelineStatusPayload(st) {
         await loadStats();
         await loadToolsSuggestionsSummary();
         await loadGalleryFilters();
+        if (currentTab === 'map') {
+            if (typeof _mapBoundaryGeoCache !== 'undefined') _mapBoundaryGeoCache.clear();
+            if (typeof loadWorldMap === 'function') await loadWorldMap(true);
+            if (typeof _refreshMapAdminBoundaries === 'function') _refreshMapAdminBoundaries(true);
+        }
         refreshActiveMediaView();
         loadActivitiesHistory();
     }

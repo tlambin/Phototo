@@ -91,6 +91,20 @@
                 <p class="text-[10px] opacity-60 px-1">Les éléments ayant dépassé cette durée sont purgés automatiquement à l'ouverture de la corbeille.</p>
             </div>
 
+            <!-- Section Carte (Lieux uniquement) -->
+            <div id="ps-places-map-section" class="hidden space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                <h4 class="text-xs font-extrabold uppercase tracking-wider opacity-70">Carte interactive</h4>
+                <div class="ui-pill rounded-2xl p-3.5">
+                    <label class="flex items-center justify-between gap-3 cursor-pointer">
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold">Toujours afficher la carte en ligne</div>
+                            <div class="text-[10px] opacity-60 mt-0.5">Charge les tuiles détaillées OpenStreetMap par internet dès l'ouverture des Lieux.</div>
+                        </div>
+                        <input id="ps-places-always-online" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer shrink-0"/>
+                    </label>
+                </div>
+            </div>
+
             <!-- Section Réglages spécifiques d'un outil de suggestion -->
             <div id="ps-sug-settings-section" class="hidden space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
                 <h4 class="text-xs font-extrabold uppercase tracking-wider opacity-70">Paramètres de détection</h4>

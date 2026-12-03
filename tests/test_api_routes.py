@@ -1334,11 +1334,12 @@ class TestApiRoutes(unittest.TestCase):
             'id="world-map-card"',
             'id="map-viewport-filter-btn"',
             'Filtrer selon la carte',
-            'id="map-height-slider"',
+            'id="map-resize-handle"',
+            'id="map-online-tiles-btn"',
             'id="map-collapse-btn"',
             'id="place-single-sticky-header"',
             'id="place-single-options-btn"',
-            'id="map-add-btn"',
+            'id="map-analyze-location-btn"',
             'id="place-single-panel"',
             'id="settings-home-country"',
         ):
@@ -4167,7 +4168,6 @@ class TestApiRoutes(unittest.TestCase):
             'id="settings-categories-list"',
             'createCategoryFromSettings()',
             'translateNewCategoryOnline()',
-            'id="map-zone-level-group"',
             'id="map-selected-zone-banner"',
             'openSelectedMapZonePhotos()',
             'clearMapZoneSelection()',
@@ -5755,6 +5755,64 @@ class TestApiRoutes(unittest.TestCase):
         del_res = client.delete(f"/api/activities/takeout?zip_path={zip_ok}")
         self.assertEqual(del_res.status_code, 200)
         self.assertEqual(del_res.json().get("zips"), [])
+
+    def test_improve_location_caches_city_boundaries_for_offline_map(self):
+        import time
+        from fastapi.testclient import TestClient
+        import database
+        import offline_geo
+        import pipeline_runner
+        import search_map_router
+
+        self.assertIn("LOCATIONS", pipeline_runner.TASK_REGISTRY)
+
+        conn = database.get_db()
+        try:
+            conn.execute(
+                "INSERT INTO processed_files (source_path, dest_path, timestamp, latitude, longitude, is_trashed) VALUES (?, ?, 1700000000, 35.6762, 139.6503, 0)",
+                (str(self.dest_dir / "tokyo.jpg"), str(self.dest_dir / "tokyo.jpg")),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        fake_poly = {
+            "type": "Feature",
+            "properties": {
+                "id": "nom_city:tokyo:japon",
+                "name": "Tokyo",
+                "short_name": "Tokyo",
+                "level": "city",
+                "country": "Japon",
+                "bbox": [139.5, 35.5, 139.9, 35.8],
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[139.5, 35.5], [139.9, 35.5], [139.9, 35.8], [139.5, 35.8], [139.5, 35.5]]],
+            },
+        }
+        cache_file = self.tmp_path / "city_boundaries_cache.json"
+        with patch.object(offline_geo, "CITY_BOUNDARIES_CACHE_FILE", cache_file), \
+             patch.object(offline_geo, "_CACHED_CITY_BOUNDARIES", None), \
+             patch.object(search_map_router, "_fetch_nominatim_city", return_value=("Tokyo", "Kanto", "Japon", "Tokyo, Japon")), \
+             patch.object(search_map_router, "_fetch_nominatim_city_polygon", return_value=fake_poly):
+            client = TestClient(main.app)
+            r_start = client.post("/api/map/improve_location")
+            self.assertEqual(r_start.status_code, 200)
+
+            for _ in range(40):
+                st = client.get("/api/map/improve_location/status").json()
+                if not st.get("running"):
+                    break
+                time.sleep(0.1)
+
+            self.assertFalse(st["running"])
+            self.assertEqual(st["updated_cities"], 1)
+            self.assertEqual(st["saved_boundaries"], 1)
+
+            res_bounds = offline_geo.get_admin_boundaries("cities", bbox=(139.4, 35.4, 140.0, 35.9))
+            self.assertEqual(len(res_bounds["features"]), 1)
+            self.assertEqual(res_bounds["features"][0]["properties"]["name"], "Tokyo")
 
 
 if __name__ == "__main__":

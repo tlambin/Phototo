@@ -13,9 +13,12 @@ from fastapi.responses import FileResponse, Response
 from database import get_active_db_and_dest, get_db
 from offline_geo import (
     get_admin_boundaries,
+    get_cached_city_svg_outlines,
     get_cities_in_bbox_offline,
     get_map_tiles_cache_dir,
+    load_cached_city_boundaries,
     reverse_geocode_offline,
+    save_cached_city_boundary,
     search_places_offline,
 )
 from settings_manager import is_online_map_enabled, load_settings
@@ -453,7 +456,13 @@ def api_map_points(
             **meta,
         })
 
-    result = {"points": points, "count": len(points), "total_geotagged": total_geo, "truncated": total_geo > len(points)}
+    result = {
+        "points": points,
+        "count": len(points),
+        "total_geotagged": total_geo,
+        "truncated": total_geo > len(points),
+        "city_outlines": get_cached_city_svg_outlines(),
+    }
     with _MAP_POINTS_CACHE_LOCK:
         if len(_MAP_POINTS_CACHE) >= 8:
             _MAP_POINTS_CACHE.clear()
@@ -747,3 +756,165 @@ def api_reverse_geocode(lat: float, lon: float):
         return _build_place_payload("", "", "", "Lieu inconnu", cached=False)
     finally:
         conn.close()
+
+
+_IMPROVE_LOC_LOCK = threading.Lock()
+_IMPROVE_LOC_STATE: dict = {
+    "running": False,
+    "processed": 0,
+    "total": 0,
+    "updated_cities": 0,
+    "saved_boundaries": 0,
+    "error": "",
+}
+
+
+def _compute_geojson_bbox(geom: dict | None) -> list[float] | None:
+    if not geom or not isinstance(geom, dict):
+        return None
+    pts: list = []
+    gtype = geom.get("type")
+    coords = geom.get("coordinates") or []
+    if gtype == "Polygon":
+        for r in coords:
+            pts.extend(r)
+    elif gtype == "MultiPolygon":
+        for p in coords:
+            for r in p:
+                pts.extend(r)
+    if not pts:
+        return None
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return [round(min(xs), 4), round(min(ys), 4), round(max(xs), 4), round(max(ys), 4)]
+
+
+def _fetch_nominatim_city_polygon(city: str, country: str) -> dict | None:
+    params = {
+        "format": "jsonv2",
+        "city": city,
+        "polygon_geojson": "1",
+        "limit": "1",
+        "accept-language": "fr",
+    }
+    if country:
+        params["country"] = country
+    url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"User-Agent": "Phototo/1.0 (local photo library)"})
+    with urllib.request.urlopen(req, timeout=8.0) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+    if not isinstance(raw, list) or not raw:
+        return None
+    item = raw[0]
+    geom = item.get("geojson")
+    if not isinstance(geom, dict) or geom.get("type") not in ("Polygon", "MultiPolygon"):
+        return None
+    bb = _compute_geojson_bbox(geom)
+    if not bb:
+        return None
+    return {
+        "type": "Feature",
+        "properties": {
+            "id": f"nom_city:{city.lower()}:{country.lower()}",
+            "name": city,
+            "short_name": city,
+            "level": "city",
+            "country": country,
+            "bbox": bb,
+        },
+        "geometry": geom,
+    }
+
+
+def _run_improve_locations_worker():
+    import time
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT ROUND(latitude, 2) AS lat_k, ROUND(longitude, 2) AS lon_k
+            FROM processed_files
+            WHERE is_trashed = 0 AND latitude IS NOT NULL AND longitude IS NOT NULL
+            GROUP BY ROUND(latitude, 2), ROUND(longitude, 2)
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+
+    coords = [(float(r["lat_k"]), float(r["lon_k"])) for r in rows]
+    with _IMPROVE_LOC_LOCK:
+        _IMPROVE_LOC_STATE.update({
+            "running": True,
+            "processed": 0,
+            "total": len(coords),
+            "updated_cities": 0,
+            "saved_boundaries": 0,
+            "error": "",
+        })
+
+    cached_boundaries = load_cached_city_boundaries()
+    try:
+        for idx, (lat_k, lon_k) in enumerate(coords, start=1):
+            city, region, country, display_label = "", "", "", ""
+            try:
+                res_nom = _fetch_nominatim_city(lat_k, lon_k)
+                if isinstance(res_nom, (list, tuple)) and len(res_nom) >= 4:
+                    city, region, country, display_label = res_nom[:4]
+            except Exception as exc:
+                if idx == 1:
+                    with _IMPROVE_LOC_LOCK:
+                        _IMPROVE_LOC_STATE["error"] = f"Connexion internet requise ({exc})"
+                    break
+            if city:
+                c_db = get_db()
+                try:
+                    c_db.execute(
+                        """
+                        INSERT OR REPLACE INTO geocode_cache (lat_key, lon_key, city, region, country, display_label, source, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 'nominatim', strftime('%s','now'))
+                        """,
+                        (lat_k, lon_k, city, region, country, display_label),
+                    )
+                    c_db.commit()
+                finally:
+                    c_db.close()
+                with _IMPROVE_LOC_LOCK:
+                    _IMPROVE_LOC_STATE["updated_cities"] += 1
+
+                city_key = f"{city.strip().lower()}|{country.strip().lower()}"
+                if city_key not in cached_boundaries:
+                    time.sleep(1.05)
+                    try:
+                        feat = _fetch_nominatim_city_polygon(city, country)
+                        if feat:
+                            save_cached_city_boundary(city_key, feat)
+                            cached_boundaries[city_key] = feat
+                            with _IMPROVE_LOC_LOCK:
+                                _IMPROVE_LOC_STATE["saved_boundaries"] += 1
+                    except Exception:
+                        pass
+
+            with _IMPROVE_LOC_LOCK:
+                _IMPROVE_LOC_STATE["processed"] = idx
+            if idx < len(coords):
+                time.sleep(1.05)
+    finally:
+        with _IMPROVE_LOC_LOCK:
+            _IMPROVE_LOC_STATE["running"] = False
+
+
+@router.post("/api/map/improve_location")
+def api_improve_location_start():
+    with _IMPROVE_LOC_LOCK:
+        if _IMPROVE_LOC_STATE["running"]:
+            return dict(_IMPROVE_LOC_STATE)
+        _IMPROVE_LOC_STATE["running"] = True
+        _IMPROVE_LOC_STATE["error"] = ""
+    threading.Thread(target=_run_improve_locations_worker, daemon=True).start()
+    return dict(_IMPROVE_LOC_STATE)
+
+
+@router.get("/api/map/improve_location/status")
+def api_improve_location_status():
+    with _IMPROVE_LOC_LOCK:
+        return dict(_IMPROVE_LOC_STATE)

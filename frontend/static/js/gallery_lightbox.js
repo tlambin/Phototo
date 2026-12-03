@@ -1773,9 +1773,10 @@ async function loadLightboxMetadataInfo() {
             if (lbMiniMap) {
                 lbMiniMap = (typeof phototoDetachMap === 'function') ? phototoDetachMap(lbMiniMap) : (lbMiniMap.remove(), null);
             }
-            lbMiniMap = L.map('lb-leaflet-inner', { zoomControl: false, attributionControl: false }).setView([d.latitude, d.longitude], 12);
+            lbMiniMap = new L.Map('lb-leaflet-inner', { zoomControl: false, attributionControl: false }).setView([d.latitude, d.longitude], 12);
             phototoAttachMapBaseLayers(lbMiniMap, { interactive: false });
-            L.marker([d.latitude, d.longitude]).addTo(lbMiniMap);
+            const markerIcon = typeof phototoCreateModernMarkerIcon === 'function' ? phototoCreateModernMarkerIcon() : undefined;
+            new L.Marker([d.latitude, d.longitude], markerIcon ? { icon: markerIcon } : {}).addTo(lbMiniMap);
         }, 80);
     } else {
         if (mapCard) mapCard.classList.add('hidden');
@@ -3077,7 +3078,7 @@ function _setLightboxLocationPin(lat, lon, resolveCity = true, customLabel = '')
         if (lbLocationPickerMarker) {
             lbLocationPickerMarker.setLatLng([lat, lon]);
         } else {
-            lbLocationPickerMarker = L.marker([lat, lon]).addTo(lbLocationPickerMap);
+            lbLocationPickerMarker = new L.Marker([lat, lon]).addTo(lbLocationPickerMap);
         }
         lbLocationPickerMap.setView([lat, lon], Math.max(lbLocationPickerMap.getZoom(), 13));
     }
@@ -3165,10 +3166,10 @@ async function openLightboxLocationEditor() {
         if (!container || modal.classList.contains('hidden')) return;
         const center = hasCoords ? [lat, lon] : [46.6, 2.2];
         const zoom = hasCoords ? 13 : 5;
-        lbLocationPickerMap = L.map('lb-location-picker-map').setView(center, zoom);
+        lbLocationPickerMap = new L.Map('lb-location-picker-map').setView(center, zoom);
         phototoAttachMapBaseLayers(lbLocationPickerMap, { interactive: true });
         if (hasCoords) {
-            lbLocationPickerMarker = L.marker([lat, lon]).addTo(lbLocationPickerMap);
+            lbLocationPickerMarker = new L.Marker([lat, lon]).addTo(lbLocationPickerMap);
         }
         lbLocationPickerMap.on('click', (e) => {
             _setLightboxLocationPin(e.latlng.lat, e.latlng.lng, true);

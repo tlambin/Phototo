@@ -2011,6 +2011,113 @@ def run_step_suggestions_scan(lib: dict):
     _run_quality_or_rotation_scan(lib, "suggestions")
 
 
+def _get_pending_location_coords(conn: sqlite3.Connection) -> tuple[list[tuple[float, float]], int]:
+    """Retourne (coordonnées_à_analyser, nb_total_distinctes) en ignorant celles déjà résolues via Nominatim."""
+    rows = conn.execute(
+        """
+        SELECT ROUND(latitude, 2) AS lat_k, ROUND(longitude, 2) AS lon_k
+        FROM processed_files
+        WHERE is_trashed = 0 AND latitude IS NOT NULL AND longitude IS NOT NULL
+        GROUP BY ROUND(latitude, 2), ROUND(longitude, 2)
+        """
+    ).fetchall()
+    all_coords = [(float(r[0]), float(r[1])) for r in rows]
+    if not all_coords:
+        return [], 0
+
+    done_coords: set[tuple[float, float]] = set()
+    try:
+        has_geo = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='geocode_cache'"
+        ).fetchone()
+        if has_geo:
+            for r in conn.execute(
+                "SELECT lat_key, lon_key FROM geocode_cache WHERE source = 'nominatim' AND COALESCE(TRIM(city), '') != ''"
+            ).fetchall():
+                done_coords.add((round(float(r[0]), 2), round(float(r[1]), 2)))
+    except Exception:
+        pass
+
+    pending = [pt for pt in all_coords if (round(pt[0], 2), round(pt[1], 2)) not in done_coords]
+    return pending, len(all_coords)
+
+
+def run_step_locations_scan(lib: dict):
+    from database import get_db
+    from offline_geo import load_cached_city_boundaries, save_cached_city_boundary
+    from search_map_router import _fetch_nominatim_city, _fetch_nominatim_city_polygon
+
+    with STATE._lock:
+        STATE.current_step = "Analyse des lieux..."
+        STATE.current_item = ""
+    conn = get_db()
+    try:
+        coords, total_distinct = _get_pending_location_coords(conn)
+    finally:
+        conn.close()
+
+    total = len(coords)
+    skipped = max(0, total_distinct - total)
+    STATE.log(f"🔍 Recherche de lieux : {total} à analyser ({skipped} déjà en cache ignorée(s))")
+    STATE.update_progress(0, total, unit="lieux/min")
+    if total == 0:
+        STATE.log("ℹ️ Tous vos lieux sont déjà analysés.")
+        return
+
+    cached_boundaries = load_cached_city_boundaries()
+
+    for idx, (lat_k, lon_k) in enumerate(coords, start=1):
+        if STATE.stop_requested:
+            break
+        city, region, country, display_label = "", "", "", ""
+        try:
+            res_nom = _fetch_nominatim_city(lat_k, lon_k)
+            if isinstance(res_nom, (list, tuple)) and len(res_nom) >= 4:
+                city, region, country, display_label = res_nom[:4]
+        except Exception as exc:
+            if idx == 1:
+                raise RuntimeError(f"Connexion internet requise pour analyser les lieux : {exc}")
+            STATE.add_failed_file(f"{lat_k},{lon_k}", translate_runtime_error(exc))
+            STATE.log(f"⚠️ [{idx}/{total}] ({lat_k}, {lon_k}) → erreur : {translate_runtime_error(exc)}")
+            STATE.update_progress(idx, total, unit="lieux/min")
+            continue
+
+        if city:
+            c_db = get_db()
+            try:
+                c_db.execute(
+                    """
+                    INSERT OR REPLACE INTO geocode_cache (lat_key, lon_key, city, region, country, display_label, source, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'nominatim', strftime('%s','now'))
+                    """,
+                    (lat_k, lon_k, city, region, country, display_label),
+                )
+                c_db.commit()
+            finally:
+                c_db.close()
+
+            STATE.log(f"📍 [{idx}/{total}] ({lat_k}, {lon_k}) → {display_label or city}")
+
+            city_key = f"{city.strip().lower()}|{country.strip().lower()}"
+            if city_key not in cached_boundaries and not STATE.stop_requested:
+                time.sleep(1.05)
+                if not STATE.stop_requested:
+                    try:
+                        feat = _fetch_nominatim_city_polygon(city, country)
+                        if feat:
+                            save_cached_city_boundary(city_key, feat)
+                            cached_boundaries[city_key] = feat
+                            STATE.log(f"🗺️ Contour sauvegardé hors-ligne : {city}")
+                    except Exception:
+                        pass
+        else:
+            STATE.log(f"ℹ️ [{idx}/{total}] ({lat_k}, {lon_k}) → aucun nom trouvé")
+
+        STATE.update_progress(idx, total, unit="lieux/min")
+        if idx < total and not STATE.stop_requested:
+            time.sleep(1.05)
+
+
 TASK_REGISTRY = {
     "INGEST": ("Décompression", run_step_ingestion),
     "FACES": ("Analyse des visages", run_step_faces),
@@ -2021,6 +2128,7 @@ TASK_REGISTRY = {
     "BLUR": ("Analyse de netteté (fichiers flous)", run_step_blur_scan),
     "ROTATION": ("Analyse d'orientation (rotations)", run_step_rotation_scan),
     "SUGGESTIONS": ("Analyse des suggestions", run_step_suggestions_scan),
+    "LOCATIONS": ("Analyse des lieux", run_step_locations_scan),
 }
 
 
@@ -2133,6 +2241,7 @@ _TASK_NOTHING_TO_DO_MSGS = {
     "BLUR": "Aucune analyse nécessaire : la netteté de toutes vos photos a déjà été analysée (aucun nouveau fichier).",
     "ROTATION": "Aucune analyse nécessaire : l'orientation de toutes vos photos a déjà été vérifiée (aucun nouveau fichier).",
     "SUGGESTIONS": "Aucune analyse nécessaire : toutes vos photos ont déjà été analysées pour les suggestions (aucun nouveau fichier).",
+    "LOCATIONS": "Aucune analyse nécessaire : tous vos lieux ont déjà été analysés.",
 }
 
 _TASK_SCAN_COLUMN = {
@@ -2208,6 +2317,10 @@ def _count_pending_items_for_task(lib: dict, task_code: str) -> tuple[int, str]:
             cur.execute(f"SELECT dest_path FROM processed_files WHERE {where_sql}")
             pending = sum(1 for r in cur.fetchall() if Path(r[0]).suffix.lower() in sug_ai.SUGGESTION_PHOTO_EXTS)
             return pending, empty_msg
+
+        if task_code == "LOCATIONS":
+            pending_coords, _ = _get_pending_location_coords(conn)
+            return len(pending_coords), empty_msg
 
         if task_code == "SUGGESTIONS":
             where_sql = "is_duplicate = 0 AND is_trashed = 0 AND dest_path IS NOT NULL"

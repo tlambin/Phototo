@@ -799,6 +799,8 @@ let _openedPlaceBucketIdx = -1;
 let _openedPlaceBucketKey = '';
 let placesLayout = localStorage.getItem('phototo_places_layout') || 'GRID';
 let placesSize = localStorage.getItem('phototo_places_size') || 'MD';
+let placesShowCityShapeGrid = localStorage.getItem('phototo_places_shape_grid') !== '0';
+let placesShowCityShapeBanner = localStorage.getItem('phototo_places_shape_banner') !== '0';
 let mapHeightMode = ['SM', 'MD', 'LG'].includes(localStorage.getItem('phototo_map_height'))
     ? localStorage.getItem('phototo_map_height')
     : 'MD';
@@ -907,7 +909,7 @@ function _getSmartFeatureBounds(feature, fallbackLayer = null) {
                     uMaxLat = Math.max(uMaxLat, cand.maxLat);
                 }
             }
-            return L.latLngBounds([uMinLat, uMinLon], [uMaxLat, uMaxLon]);
+            return new L.LatLngBounds([uMinLat, uMinLon], [uMaxLat, uMaxLon]);
         }
     }
     if (fallbackLayer?.getBounds) {
@@ -916,7 +918,7 @@ function _getSmartFeatureBounds(feature, fallbackLayer = null) {
     }
     const bb = feature?.properties?.bbox;
     if (Array.isArray(bb) && bb.length >= 4) {
-        return L.latLngBounds([bb[1], bb[0]], [bb[3], bb[2]]);
+        return new L.LatLngBounds([bb[1], bb[0]], [bb[3], bb[2]]);
     }
     return null;
 }
@@ -938,6 +940,7 @@ function _resolveEffectiveBoundaryLevel() {
     if (!leafletMap) return 'countries';
     const z = leafletMap.getZoom();
     if (z <= 4) return 'countries';
+    if (z >= 9) return 'cities';
     const bounds = leafletMap.getBounds();
     if (z >= 7 && (_isViewportInFrance(bounds) || _selectedMapZone?.iso === 'FR')) {
         return 'departements';
@@ -946,7 +949,7 @@ function _resolveEffectiveBoundaryLevel() {
 }
 
 function syncMapBoundaryLevelButtons() {
-    ['AUTO', 'countries', 'regions', 'departements'].forEach(lvl => {
+    ['AUTO', 'countries', 'regions', 'departements', 'cities'].forEach(lvl => {
         const b = document.getElementById(`map-level-btn-${lvl}`);
         if (b) {
             b.classList.toggle('nav-item-active', lvl === _mapBoundaryMode);
@@ -956,9 +959,14 @@ function syncMapBoundaryLevelButtons() {
 }
 
 function setMapBoundaryLevel(mode) {
-    _mapBoundaryMode = ['AUTO', 'countries', 'regions', 'departements'].includes(mode) ? mode : 'AUTO';
+    _mapBoundaryMode = ['AUTO', 'countries', 'regions', 'departements', 'cities'].includes(mode) ? mode : 'AUTO';
     syncMapBoundaryLevelButtons();
-    if (_mapBoundaryMode === 'departements' && leafletMap) {
+    if (_mapBoundaryMode === 'cities' && leafletMap && leafletMap.getZoom() < 9) {
+        const center = _selectedMapZone?.feature
+            ? (_getSmartFeatureBounds(_selectedMapZone.feature)?.getCenter() || leafletMap.getCenter())
+            : leafletMap.getCenter();
+        leafletMap.setView(center, 10);
+    } else if (_mapBoundaryMode === 'departements' && leafletMap) {
         const b = leafletMap.getBounds();
         if (!_isViewportInFrance(b) || leafletMap.getZoom() < 5) {
             leafletMap.setView([46.6, 2.2], 6);
@@ -1024,7 +1032,7 @@ function _renderSelectedZoneHighlightLayer() {
     }
     if (!_selectedMapZone || !_selectedMapZone.feature) return;
     const accent = _getMapAccentColor();
-    _mapSelectionHighlightLayer = L.geoJSON(_selectedMapZone.feature, {
+    _mapSelectionHighlightLayer = new L.GeoJSON(_selectedMapZone.feature, {
         interactive: false,
         style: () => ({
             color: accent,
@@ -1242,11 +1250,19 @@ async function _refreshMapAdminBoundaries(force = false) {
     if (effLevel !== 'countries') {
         const b = leafletMap.getBounds();
         if (b && b.isValid && b.isValid()) {
-            const minLon = Math.max(-180, Math.floor((b.getWest() - 2) * 2) / 2);
-            const minLat = Math.max(-90, Math.floor((b.getSouth() - 2) * 2) / 2);
-            const maxLon = Math.min(180, Math.ceil((b.getEast() + 2) * 2) / 2);
-            const maxLat = Math.min(90, Math.ceil((b.getNorth() + 2) * 2) / 2);
-            bboxStr = `${minLon},${minLat},${maxLon},${maxLat}`;
+            if (effLevel === 'cities') {
+                const minLon = Math.max(-180, +(b.getWest() - 0.15).toFixed(2));
+                const minLat = Math.max(-90, +(b.getSouth() - 0.15).toFixed(2));
+                const maxLon = Math.min(180, +(b.getEast() + 0.15).toFixed(2));
+                const maxLat = Math.min(90, +(b.getNorth() + 0.15).toFixed(2));
+                bboxStr = `${minLon},${minLat},${maxLon},${maxLat}`;
+            } else {
+                const minLon = Math.max(-180, Math.floor((b.getWest() - 2) * 2) / 2);
+                const minLat = Math.max(-90, Math.floor((b.getSouth() - 2) * 2) / 2);
+                const maxLon = Math.min(180, Math.ceil((b.getEast() + 2) * 2) / 2);
+                const maxLat = Math.min(90, Math.ceil((b.getNorth() + 2) * 2) / 2);
+                bboxStr = `${minLon},${minLat},${maxLon},${maxLat}`;
+            }
         }
     }
 
@@ -1264,14 +1280,14 @@ async function _refreshMapAdminBoundaries(force = false) {
         _mapAdminLayer = null;
     }
 
-    _mapAdminLayer = L.geoJSON(geo, {
+    _mapAdminLayer = new L.GeoJSON(geo, {
         smoothFactor: 1.0,
         style: feat => _getAdminLayerStyle(feat, false),
         onEachFeature: (feat, layer) => {
             const props = feat?.properties || {};
             const labelName = props.name || '';
             if (labelName) {
-                const extra = (props.level === 'region' && props.country && props.country !== labelName)
+                const extra = ((props.level === 'region' || props.level === 'city') && props.country && props.country !== labelName)
                     ? `${labelName} · ${props.country}`
                     : labelName;
                 layer.bindTooltip(escapeHtml(extra), { sticky: true, direction: 'top', className: 'phototo-offline-country-tip' });
@@ -1303,7 +1319,7 @@ async function _refreshMapAdminBoundaries(force = false) {
 }
 
 function syncPlacesLayoutSizeButtons() {
-    ['GRID', 'LIST'].forEach(l => {
+    ['GRID', 'POSTER', 'LIST'].forEach(l => {
         const b = document.getElementById(`places-layout-btn-${l}`);
         if (b) {
             b.classList.toggle('nav-item-active', l === placesLayout);
@@ -1318,6 +1334,23 @@ function syncPlacesLayoutSizeButtons() {
     if (typeof syncListColsUI === 'function' && typeof getListColsPref === 'function') {
         syncListColsUI('places-list-cols-wrap', placesLayout === 'LIST', getListColsPref('places', 2));
     }
+    const shapeWrap = document.getElementById('places-city-shape-wrap');
+    if (shapeWrap) {
+        const showOpt = placesLayout === 'GRID' || placesLayout === 'POSTER';
+        shapeWrap.classList.toggle('hidden', !showOpt);
+        shapeWrap.classList.toggle('flex', showOpt);
+        const active = placesLayout === 'POSTER' ? placesShowCityShapeBanner : placesShowCityShapeGrid;
+        const onBtn = document.getElementById('places-shape-on-btn');
+        const offBtn = document.getElementById('places-shape-off-btn');
+        if (onBtn) {
+            onBtn.classList.toggle('nav-item-active', active);
+            onBtn.classList.toggle('opacity-55', !active);
+        }
+        if (offBtn) {
+            offBtn.classList.toggle('nav-item-active', !active);
+            offBtn.classList.toggle('opacity-55', active);
+        }
+    }
 }
 
 let _worldMapExpanded = false;
@@ -1326,9 +1359,9 @@ function _ensureLeafletMapInitialized() {
     if (leafletMap || typeof L === 'undefined') return false;
     const mapEl = document.getElementById('world-map');
     if (!mapEl) return false;
-    leafletMap = L.map('world-map').setView([46.6, 1.88], 5);
+    leafletMap = new L.Map('world-map').setView([46.6, 1.88], 5);
     phototoAttachMapBaseLayers(leafletMap, { interactive: false, skipVector: true });
-    markerCluster = L.markerClusterGroup({ chunkedLoading: true });
+    markerCluster = new L.MarkerClusterGroup({ chunkedLoading: true });
     leafletMap.addLayer(markerCluster);
     leafletMap.on('moveend zoomend', () => {
         _scheduleMapBoundaryRefresh(false);
@@ -1372,24 +1405,76 @@ function toggleWorldMapExpanded(forceState = null) {
 }
 
 function syncMapHeightButtons() {
-    const heights = { 1: '220px', 2: '295px', 3: '380px', 4: '470px', 5: '560px', SM: '220px', MD: '380px', LG: '540px' };
+    const heights = { 1: 220, 2: 295, 3: 380, 4: 470, 5: 560, SM: 220, MD: 380, LG: 540 };
     const cardEl = document.getElementById('world-map-card');
     if (cardEl) {
         cardEl.classList.toggle('hidden', !_worldMapExpanded);
     }
     const mapEl = document.getElementById('world-map');
+    const savedPx = Number(localStorage.getItem('phototo_map_height_px'));
     const lvl = typeof normalizeSizeLevel === 'function' ? normalizeSizeLevel(mapHeightMode) : 3;
+    const heightPx = (Number.isFinite(savedPx) && savedPx >= 180 && savedPx <= 760)
+        ? savedPx
+        : (heights[mapHeightMode] || heights[lvl] || 380);
     if (mapEl) {
         mapEl.classList.remove('hidden');
-        mapEl.style.height = heights[mapHeightMode] || heights[lvl] || '380px';
+        mapEl.style.height = `${heightPx}px`;
     }
-    const hSlider = document.getElementById('map-height-slider');
-    if (hSlider && mapHeightMode !== 'HIDE') hSlider.value = String(lvl);
     const vpBtn = document.getElementById('map-viewport-filter-btn');
     if (vpBtn) {
         vpBtn.classList.toggle('nav-item-active', mapFilterByViewport);
         vpBtn.classList.toggle('ui-pill', !mapFilterByViewport);
     }
+}
+
+function _initMapResizeHandle() {
+    const handle = document.getElementById('map-resize-handle');
+    const mapEl = document.getElementById('world-map');
+    if (!handle || !mapEl || handle.dataset.bound === '1') return;
+    handle.dataset.bound = '1';
+
+    let dragging = false;
+    let startY = 0;
+    let startH = 380;
+
+    const onMove = (clientY) => {
+        if (!dragging) return;
+        const nextH = Math.max(180, Math.min(760, Math.round(startH + (clientY - startY))));
+        mapEl.style.height = `${nextH}px`;
+        if (leafletMap) leafletMap.invalidateSize({ animate: false });
+    };
+
+    const onEnd = () => {
+        if (!dragging) return;
+        dragging = false;
+        document.body.style.userSelect = '';
+        const finalH = parseInt(mapEl.style.height, 10);
+        if (Number.isFinite(finalH) && finalH >= 180 && finalH <= 760) {
+            localStorage.setItem('phototo_map_height_px', String(finalH));
+        }
+        if (leafletMap) leafletMap.invalidateSize();
+    };
+
+    handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        dragging = true;
+        startY = e.clientY;
+        startH = mapEl.getBoundingClientRect().height || 380;
+        document.body.style.userSelect = 'none';
+    });
+    window.addEventListener('mousemove', (e) => onMove(e.clientY));
+    window.addEventListener('mouseup', onEnd);
+
+    handle.addEventListener('touchstart', (e) => {
+        if (!e.touches || !e.touches.length) return;
+        dragging = true;
+        startY = e.touches[0].clientY;
+        startH = mapEl.getBoundingClientRect().height || 380;
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+        if (dragging && e.touches && e.touches.length) onMove(e.touches[0].clientY);
+    }, { passive: true });
+    window.addEventListener('touchend', onEnd);
 }
 
 function setMapHeightMode(mode) {
@@ -1427,7 +1512,7 @@ function fitWorldMapToMarkers() {
         if (pts.length === 1) {
             leafletMap.setView([pts[0].latitude, pts[0].longitude], 11);
         } else if (pts.length > 1) {
-            const bounds = L.latLngBounds(pts.map(p => [p.latitude, p.longitude]));
+            const bounds = new L.LatLngBounds(pts.map(p => [p.latitude, p.longitude]));
             if (bounds.isValid()) leafletMap.fitBounds(bounds, { padding: [32, 32], maxZoom: 13 });
         } else {
             leafletMap.setView([46.6, 1.88], 5);
@@ -1449,6 +1534,19 @@ function setPlacesSize(size) {
     renderPlacesOverviewFromCache(false);
 }
 
+function setPlacesCityShapeEnabled(enabled) {
+    const val = !!enabled;
+    if (placesLayout === 'POSTER') {
+        placesShowCityShapeBanner = val;
+        localStorage.setItem('phototo_places_shape_banner', val ? '1' : '0');
+    } else if (placesLayout === 'GRID') {
+        placesShowCityShapeGrid = val;
+        localStorage.setItem('phototo_places_shape_grid', val ? '1' : '0');
+    }
+    syncPlacesLayoutSizeButtons();
+    renderPlacesOverviewFromCache(false);
+}
+
 function togglePlacesSortOrder() {
     _toggleSortOrderInput('places-sort-order', 'places-sort-dir-btn', 'places-sort-arrow', onPlacesControlsChanged);
 }
@@ -1460,6 +1558,7 @@ function onPlacesControlsChanged() {
 document.addEventListener('DOMContentLoaded', () => {
     syncPlacesLayoutSizeButtons();
     syncMapHeightButtons();
+    _initMapResizeHandle();
 });
 
 function togglePlacesFilterMenu(forceState) {
@@ -1664,6 +1763,13 @@ function getPlacesGridClass() {
         }
         return 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3';
     }
+    if (placesLayout === 'POSTER') {
+        if (lvl <= 1) return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3';
+        if (lvl === 2) return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5';
+        if (lvl === 4) return 'grid grid-cols-1 md:grid-cols-2 gap-5';
+        if (lvl >= 5) return 'grid grid-cols-1 gap-5';
+        return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4';
+    }
     if (lvl <= 1) return 'grid grid-cols-5 sm:grid-cols-7 md:grid-cols-9 lg:grid-cols-12 gap-2';
     if (lvl === 2) return 'grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2.5';
     if (lvl === 4) return 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5';
@@ -1701,6 +1807,22 @@ function _placeGroupKeyAndLabel(pl, groupBy) {
     return { key: `${y}-${m}-${day}`, label: d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) };
 }
 
+let _cityOutlinePaths = {};
+
+function _getPlaceOutlineSvgPath(pl) {
+    if (!_cityOutlinePaths || !pl) return '';
+    const city = String(pl.city || '').trim().toLowerCase();
+    if (!city) return '';
+    const country = String(pl.country || '').trim().toLowerCase();
+    const exactKey = `${city}|${country}`;
+    if (_cityOutlinePaths[exactKey]) return _cityOutlinePaths[exactKey];
+    const prefix = `${city}|`;
+    for (const [k, v] of Object.entries(_cityOutlinePaths)) {
+        if (k.startsWith(prefix) && v) return v;
+    }
+    return '';
+}
+
 function renderPlaceCardHTML(pl) {
     const idx = pl._idx;
     const titleTxt = escapeHtml(pl.city || pl.label || 'Lieu localisé');
@@ -1728,14 +1850,63 @@ function renderPlaceCardHTML(pl) {
         </div>`;
     }
 
+    if (placesLayout === 'POSTER') {
+        const bannerHeights = { 1: 116, 2: 134, 3: 152, 4: 184, 5: 220 };
+        const heightPx = bannerHeights[pSzLvl] || 152;
+        const countLabel = `${cnt} élément${cnt > 1 ? 's' : ''}`;
+        const outlinePath = placesShowCityShapeBanner ? _getPlaceOutlineSvgPath(pl) : '';
+        const outlineSize = Math.round(heightPx * 0.84);
+        const outlineSvg = outlinePath
+            ? `<svg viewBox="0 0 100 100" aria-hidden="true" class="opacity-80 group-hover:opacity-100 transition-opacity duration-300"
+                    style="position:absolute;right:12px;top:50%;transform:translateY(-50%);width:${outlineSize}px;height:${outlineSize}px;z-index:3;pointer-events:none;filter:drop-shadow(0 1px 6px rgba(0,0,0,0.32));">
+                   <path d="${outlinePath}" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.34)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+               </svg>`
+            : '';
+        const overlayBg = outlinePath
+            ? 'linear-gradient(to top,rgba(0,0,0,0.84) 0%,rgba(0,0,0,0.28) 54%,transparent 100%),linear-gradient(to left,rgba(0,0,0,0.44) 0%,rgba(0,0,0,0.14) 30%,transparent 56%)'
+            : 'linear-gradient(to top,rgba(0,0,0,0.82) 0%,rgba(0,0,0,0.28) 52%,transparent 100%)';
+        return `
+        <div onclick="openSinglePlaceView(${idx})" class="place-card cursor-pointer group">
+            <div class="place-banner-box ui-card w-full overflow-hidden relative shadow-md group-hover:shadow-xl transition-all duration-200"
+                 style="height:${heightPx}px;border-radius:22px;">
+                ${renderMediaPreview(pl.cover, "w-full h-full object-cover group-hover:scale-105 transition-transform duration-300", { absCover: true })}
+                <div style="position:absolute;inset:0;background:${overlayBg};pointer-events:none;z-index:2;"></div>
+                ${outlineSvg}
+                <div style="position:absolute;left:16px;right:16px;bottom:12px;z-index:5;pointer-events:none;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;">
+                    <div class="min-w-0 flex-1">
+                        <div id="place-card-label-${idx}" class="text-base font-extrabold text-white truncate" style="text-shadow:0 1px 6px rgba(0,0,0,0.55);">${titleTxt}</div>
+                        ${subTxt ? `<div id="place-card-meta-${idx}" class="text-xs font-semibold truncate mt-0.5" style="color:rgba(255,255,255,0.78);text-shadow:0 1px 4px rgba(0,0,0,0.55);">${subTxt}</div>` : ''}
+                    </div>
+                    <div class="shrink-0 text-[11px] font-medium whitespace-nowrap" style="color:rgba(255,255,255,0.75);text-shadow:0 1px 4px rgba(0,0,0,0.6);">${countLabel}</div>
+                </div>
+            </div>
+        </div>`;
+    }
+
     const radiusCls = pSzLvl >= 4 ? 'rounded-[24px]' : (pSzLvl <= 2 ? 'rounded-[16px]' : 'rounded-[20px]');
     const nameTxtCls = pSzLvl >= 4 ? 'text-sm' : (pSzLvl <= 2 ? 'text-[11px]' : 'text-xs');
+    const gridOutlinePath = placesShowCityShapeGrid ? _getPlaceOutlineSvgPath(pl) : '';
+    const gridMediaHtml = gridOutlinePath
+        ? `<div style="position:absolute;inset:0;background:radial-gradient(circle at center,rgba(255,255,255,0.04) 0%,rgba(0,0,0,0.2) 100%);pointer-events:none;z-index:1;"></div>
+           <div style="position:absolute;inset:0;clip-path:url(#place-grid-clip-${idx});-webkit-clip-path:url(#place-grid-clip-${idx});z-index:2;">
+               ${renderMediaPreview(pl.cover, "w-full h-full object-cover group-hover:scale-105 transition-transform duration-300")}
+           </div>
+           <svg viewBox="0 0 100 100" aria-hidden="true" class="opacity-80 group-hover:opacity-100 transition-opacity duration-300"
+                style="position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none;filter:drop-shadow(0 2px 8px rgba(0,0,0,0.35));">
+               <defs>
+                   <clipPath id="place-grid-clip-${idx}" clipPathUnits="objectBoundingBox">
+                       <path d="${gridOutlinePath}" transform="scale(0.01)"/>
+                   </clipPath>
+               </defs>
+               <path d="${gridOutlinePath}" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+           </svg>`
+        : `${renderMediaPreview(pl.cover, "w-full h-full object-cover group-hover:scale-105 transition-transform duration-300")}`;
 
     return `
     <div onclick="openSinglePlaceView(${idx})" class="place-card cursor-pointer group flex flex-col">
         <div class="ui-card aspect-square ${radiusCls} overflow-hidden relative shadow-sm group-hover:shadow-lg transition-all duration-200">
-            ${renderMediaPreview(pl.cover, "w-full h-full object-cover group-hover:scale-105 transition-transform duration-300")}
-            <div class="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/55 via-black/15 to-transparent opacity-70 group-hover:opacity-90 transition-opacity"></div>
+            ${gridMediaHtml}
+            <div class="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/45 via-black/10 to-transparent opacity-70 group-hover:opacity-90 transition-opacity z-[4]"></div>
             <span class="pointer-events-none absolute bottom-2 left-2 bg-black/45 backdrop-blur-md border border-white/15 text-white text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 z-10">
                 ${pinSvg}<span>${cnt}</span>
             </span>
@@ -1765,11 +1936,11 @@ function _syncMapMarkersToPlaces(filteredPlaces) {
     }
     const sumEl = document.getElementById('map-toolbar-summary');
     if (sumEl) {
-        const capHint = displayPts.length < pts.length ? ` (${displayPts.length} affichés)` : '';
-        sumEl.textContent = `Carte interactive · ${pts.length} point${pts.length > 1 ? 's' : ''}${capHint} sur ${_lastZonePlacesForMap.length} lieu${_lastZonePlacesForMap.length > 1 ? 'x' : ''}`;
+        sumEl.textContent = 'Carte interactive';
     }
     if (!leafletMap || !markerCluster) return;
     markerCluster.clearLayers();
+    const markerIcon = typeof phototoCreateModernMarkerIcon === 'function' ? phototoCreateModernMarkerIcon() : undefined;
     const markers = displayPts.map(({ pt, pl }) => {
         const sEnc = typeof encodeSafeArg === 'function' ? encodeSafeArg(pt.source_path || pt.dest_path) : encodeURIComponent(pt.source_path || pt.dest_path).replace(/'/g, '%27');
         const dEnc = typeof encodeSafeArg === 'function' ? encodeSafeArg(pt.dest_path) : encodeURIComponent(pt.dest_path).replace(/'/g, '%27');
@@ -1784,7 +1955,7 @@ function _syncMapMarkersToPlaces(filteredPlaces) {
                     <button type="button" onclick="openSinglePlaceView(${pl._idx})" class="text-[10px] underline shrink-0 cursor-pointer">Ouvrir</button>
                 </div>
             </div>`;
-        return L.marker([pt.latitude, pt.longitude]).bindPopup(popupHtml);
+        return new L.Marker([pt.latitude, pt.longitude], markerIcon ? { icon: markerIcon } : {}).bindPopup(popupHtml);
     });
     markerCluster.addLayers(markers);
 }
@@ -1808,6 +1979,25 @@ function renderWorldMapCompactCardHTML(placesCount, mediaCount) {
             <div class="min-w-0 flex-1">
                 <p class="font-extrabold ${titleCls} truncate">Carte interactive</p>
                 <p class="text-[11px] opacity-60 font-medium truncate">${subText}</p>
+            </div>
+        </div>`;
+    }
+
+    if (placesLayout === 'POSTER') {
+        const bannerHeights = { 1: 116, 2: 134, 3: 152, 4: 184, 5: 220 };
+        const heightPx = bannerHeights[pSzLvl] || 152;
+        return `
+        <div id="world-map-compact-card" onclick="toggleWorldMapExpanded(true)" class="place-card cursor-pointer group">
+            <div class="place-banner-box ui-card w-full overflow-hidden relative shadow-md group-hover:shadow-xl transition-all duration-200 bg-gradient-to-br from-sky-500/25 via-emerald-500/20 to-indigo-500/25 flex items-center justify-center"
+                 style="height:${heightPx}px;border-radius:22px;">
+                <svg class="w-12 h-12 text-sky-400 opacity-85 group-hover:scale-110 transition-transform duration-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+                </svg>
+                <div style="position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,0.75) 0%,rgba(0,0,0,0.18) 55%,transparent 100%);pointer-events:none;z-index:2;"></div>
+                <div style="position:absolute;left:16px;right:16px;bottom:12px;z-index:5;pointer-events:none;">
+                    <div class="text-base font-extrabold text-white truncate" style="text-shadow:0 1px 6px rgba(0,0,0,0.55);">Carte interactive</div>
+                    <div class="text-xs font-semibold truncate mt-0.5" style="color:rgba(255,255,255,0.82);text-shadow:0 1px 4px rgba(0,0,0,0.5);">${subText}</div>
+                </div>
             </div>
         </div>`;
     }
@@ -2078,6 +2268,7 @@ async function loadWorldMap(force) {
     const d = await res.json();
     if (mapSeq !== _worldMapLoadSeq) return;
     const pts = d.points || [];
+    _cityOutlinePaths = d.city_outlines || {};
 
     const bucketsMap = new Map();
     pts.forEach(pt => {

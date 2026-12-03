@@ -572,10 +572,14 @@ html[data-radius="soft"] .media-tile:not(.masonry-item),
 html[data-radius="soft"] .album-card .aspect-square,
 html[data-radius="soft"] .person-card .aspect-square,
 html[data-radius="soft"] .place-card .aspect-square,
+html[data-radius="soft"] .place-banner-box,
+html[data-radius="soft"] .album-banner-box,
 html[data-radius="square"] .media-tile,
 html[data-radius="square"] .album-card .aspect-square,
 html[data-radius="square"] .person-card .aspect-square,
-html[data-radius="square"] .place-card .aspect-square {
+html[data-radius="square"] .place-card .aspect-square,
+html[data-radius="square"] .place-banner-box,
+html[data-radius="square"] .album-banner-box {
   border-radius: var(--tile-radius) !important;
 }
 html[data-radius="soft"] .tile-selected > img {
@@ -1471,6 +1475,23 @@ html[data-style="solid"] #lb-vid-speed-menu {
 }
 .leaflet-container.phototo-map-offline {
   background-color: #dbeafe;
+}
+.phototo-modern-marker-wrap {
+  background: transparent !important;
+  border: none !important;
+}
+.phototo-modern-marker {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background-color: var(--sel-color);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38), 0 0 0 5px rgba(var(--sel-rgb), 0.24);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.phototo-modern-marker-wrap:hover .phototo-modern-marker {
+  transform: scale(1.18);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 0 7px rgba(var(--sel-rgb), 0.32);
 }
 :is(html[data-theme="dark"], html[data-theme="oled"]) .leaflet-container.phototo-map-offline {
   background-color: #0b1628;

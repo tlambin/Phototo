@@ -13,11 +13,118 @@ FR_DEPS_FILE = ROOT_DIR / "backend" / "data" / "fr_departements.geojson.gz"
 WORLD_ADMIN1_FILE = ROOT_DIR / "backend" / "data" / "world_admin1.geojson.gz"
 WORLD_COUNTRIES_FILE = ROOT_DIR / "frontend" / "static" / "vendor" / "map" / "world_countries.geojson"
 MAP_TILES_CACHE_DIR = ROOT_DIR / "config" / "map_tiles_cache"
+CITY_BOUNDARIES_CACHE_FILE = ROOT_DIR / "config" / "city_boundaries_cache.json"
 
 _LOAD_LOCK = threading.Lock()
 _CITIES: list[tuple[str, str, str, str, float, float, str, str, int]] | None = None
 _GRID: dict[tuple[int, int], list[int]] | None = None
 _BOUNDARY_CACHE: dict[str, list[dict]] = {}
+_CACHED_CITY_BOUNDARIES: dict[str, dict] | None = None
+_CACHED_CITY_OUTLINES: dict[str, str] | None = None
+
+
+def _geojson_to_svg_path(geom: dict | None, size: float = 100.0, pad: float = 8.0) -> str:
+    """Convertit un Polygon/MultiPolygon GeoJSON en chemin SVG normalisé (0..size) avec ratio latitude préservé."""
+    if not geom or not isinstance(geom, dict):
+        return ""
+    gtype = geom.get("type")
+    coords = geom.get("coordinates") or []
+    rings: list[list] = []
+    if gtype == "Polygon" and coords:
+        rings.append(coords[0])
+    elif gtype == "MultiPolygon" and coords:
+        for poly in coords:
+            if poly and poly[0]:
+                rings.append(poly[0])
+    if not rings:
+        return ""
+
+    all_pts = [pt for r in rings for pt in r if len(pt) >= 2]
+    if len(all_pts) < 3:
+        return ""
+
+    xs = [float(p[0]) for p in all_pts]
+    ys = [float(p[1]) for p in all_pts]
+    mid_lat = (min(ys) + max(ys)) * 0.5
+    cos_lat = max(0.2, math.cos(math.radians(mid_lat)))
+    min_x, max_x = min(xs) * cos_lat, max(xs) * cos_lat
+    min_y, max_y = min(ys), max(ys)
+    span_x = max(1e-6, max_x - min_x)
+    span_y = max(1e-6, max_y - min_y)
+    inner = max(10.0, size - 2.0 * pad)
+    scale = inner / max(span_x, span_y)
+    off_x = pad + (inner - span_x * scale) * 0.5
+    off_y = pad + (inner - span_y * scale) * 0.5
+
+    parts: list[str] = []
+    for ring in rings:
+        n = len(ring)
+        if n < 3:
+            continue
+        step = max(1, n // 70)
+        sampled = ring[::step]
+        if sampled[-1] != ring[-1]:
+            sampled.append(ring[-1])
+        cmds: list[str] = []
+        for idx, pt in enumerate(sampled):
+            px = off_x + ((float(pt[0]) * cos_lat) - min_x) * scale
+            py = off_y + (max_y - float(pt[1])) * scale
+            cmds.append(f"{'M' if idx == 0 else 'L'}{px:.1f},{py:.1f}")
+        parts.append("".join(cmds) + "Z")
+    return "".join(parts)
+
+
+def get_cached_city_svg_outlines() -> dict[str, str]:
+    """Retourne {city_key: svg_path} pour tous les contours de villes en cache local."""
+    global _CACHED_CITY_OUTLINES
+    if _CACHED_CITY_OUTLINES is not None:
+        return dict(_CACHED_CITY_OUTLINES)
+    boundaries = load_cached_city_boundaries()
+    outlines: dict[str, str] = {}
+    for k, feat in boundaries.items():
+        svg_p = _geojson_to_svg_path((feat or {}).get("geometry"))
+        if svg_p:
+            outlines[k] = svg_p
+    with _LOAD_LOCK:
+        if _CACHED_CITY_OUTLINES is None:
+            _CACHED_CITY_OUTLINES = outlines
+    return dict(_CACHED_CITY_OUTLINES)
+
+
+def load_cached_city_boundaries() -> dict[str, dict]:
+    """Charge le cache local des contours exacts de villes téléchargés via Nominatim."""
+    global _CACHED_CITY_BOUNDARIES
+    if _CACHED_CITY_BOUNDARIES is not None:
+        return dict(_CACHED_CITY_BOUNDARIES)
+    data: dict[str, dict] = {}
+    if CITY_BOUNDARIES_CACHE_FILE.exists():
+        try:
+            raw = json.loads(CITY_BOUNDARIES_CACHE_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("features"), dict):
+                data = raw["features"]
+        except Exception:
+            data = {}
+    with _LOAD_LOCK:
+        if _CACHED_CITY_BOUNDARIES is None:
+            _CACHED_CITY_BOUNDARIES = data
+    return dict(_CACHED_CITY_BOUNDARIES)
+
+
+def save_cached_city_boundary(city_key: str, feature: dict) -> None:
+    """Enregistre un polygone GeoJSON de ville dans le cache local persistant."""
+    global _CACHED_CITY_BOUNDARIES, _CACHED_CITY_OUTLINES
+    key = str(city_key or "").strip().lower()
+    if not key or not isinstance(feature, dict):
+        return
+    with _LOAD_LOCK:
+        cur = load_cached_city_boundaries() if _CACHED_CITY_BOUNDARIES is None else dict(_CACHED_CITY_BOUNDARIES)
+        cur[key] = feature
+        _CACHED_CITY_BOUNDARIES = cur
+        _CACHED_CITY_OUTLINES = None
+        CITY_BOUNDARIES_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CITY_BOUNDARIES_CACHE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"features": cur}, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(CITY_BOUNDARIES_CACHE_FILE)
 
 _FR_PLACE_EXONYMS: dict[str, str] = {
     "londres": "london",
@@ -434,6 +541,55 @@ def get_admin_boundaries(
         feats = _load_geojson_features("fr_departements", FR_DEPS_FILE)
         if bbox is not None:
             feats = [f for f in feats if _bboxes_intersect((f.get("properties") or {}).get("bbox"), bbox)]
+        return {"type": "FeatureCollection", "features": feats}
+
+    if lvl == "cities":
+        if bbox is None:
+            return {"type": "FeatureCollection", "features": []}
+        span_area = max(0.0, (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]))
+        if span_area > 16.0:
+            # Trop dézoomé pour afficher les contours communaux individuels
+            return {"type": "FeatureCollection", "features": []}
+        cached_map = load_cached_city_boundaries()
+        cached_matched = [
+            f for f in cached_map.values()
+            if _bboxes_intersect((f.get("properties") or {}).get("bbox"), bbox)
+        ]
+        if cached_matched:
+            return {"type": "FeatureCollection", "features": cached_matched[:600]}
+        cities = get_cities_in_bbox_offline(bbox, limit=45)
+        feats = []
+        for c in cities:
+            clat = float(c["lat"])
+            clon = float(c["lon"])
+            pop = int(c.get("population") or 0)
+            # Rayon proportionnel à la taille de la ville (~6 km à ~18 km)
+            deg_lat = 0.16 if pop >= 500000 else (0.11 if pop >= 100000 else 0.065)
+            cos_lat = max(0.2, math.cos(math.radians(clat)))
+            deg_lon = deg_lat / cos_lat
+            ring = []
+            for k in range(16):
+                ang = (2.0 * math.pi * k) / 16.0
+                ring.append([
+                    round(clon + deg_lon * math.cos(ang), 5),
+                    round(clat + deg_lat * math.sin(ang), 5),
+                ])
+            ring.append(ring[0])
+            feats.append({
+                "type": "Feature",
+                "properties": {
+                    "id": f"city:{c['name']}:{clat:.3f}:{clon:.3f}",
+                    "name": c["name"],
+                    "level": "city",
+                    "country": c.get("country", ""),
+                    "region": c.get("region", ""),
+                    "bbox": [clon - deg_lon, clat - deg_lat, clon + deg_lon, clat + deg_lat],
+                },
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [ring],
+                },
+            })
         return {"type": "FeatureCollection", "features": feats}
 
     # Niveau "regions" (Régions FR + États / Provinces mondiales) pré-partitionné
